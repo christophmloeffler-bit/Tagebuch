@@ -131,7 +131,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.0';
+const VERSION='1.1';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -155,7 +155,7 @@ const ICONS={
  photo:'M4 8h4l2-3h4l2 3h4v11H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z',
  video:'M3 7h12v10H3zM15 11l6-3v8l-6-3z', gallery:'M4 4h16v16H4zM4 16l5-5 5 5 2-2 4 4M15 8h.01',
  mic:'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
- file:'M6 3h8l4 4v14H6zM14 3v4h4', play:'M8 5l11 7-11 7z'
+ file:'M6 3h8l4 4v14H6zM14 3v4h4', play:'M8 5l11 7-11 7z', pin:'M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11zM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'
 };
 function ic(n){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');
  const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',ICONS[n]);s.append(p);return s}
@@ -350,18 +350,38 @@ async function shrink(src,w,hh,max,quality){
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);
   const b=await new Promise(r=>c.toBlob(r,'image/jpeg',quality));c.width=c.height=0;return b;
 }
-async function exifDate(file){
+async function exif(file){
+  const out={taken:null,gps:null};
   try{
-    const v=new DataView(await file.slice(0,262144).arrayBuffer());if(v.getUint16(0)!==0xFFD8)return null;
-    let o=2;while(v.getUint16(o)!==0xFFE1){if(v.getUint8(o)!==0xFF||v.getUint16(o)===0xFFDA)return null;o+=2+v.getUint16(o+2)}
-    const t=o+10,le=v.getUint16(t)===0x4949,u2=p=>v.getUint16(p,le),u4=p=>v.getUint32(p,le);
-    const look=(ifd,id)=>{const n=u2(ifd);for(let i=0;i<n;i++){const p=ifd+2+i*12;if(u2(p)===id)return u4(p+8)}return null};
-    const sub=look(t+u4(t+4),0x8769);if(sub==null)return null;const at=look(t+sub,0x9003);if(at==null)return null;
-    let s='';for(let i=0;i<16;i++)s+=String.fromCharCode(v.getUint8(t+at+i));
-    const m=s.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)$/);if(!m||+m[1]<1900)return null;
-    return`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
-  }catch{return null}
+    const a=new Uint8Array(await file.slice(0,524288).arrayBuffer()),v=new DataView(a.buffer);let t=-1;
+    for(let i=0;i<a.length-16;i++)if(a[i]===69&&a[i+1]===120&&a[i+2]===105&&a[i+3]===102&&!a[i+4]&&!a[i+5]&&(v.getUint16(i+6)===0x4949||v.getUint16(i+6)===0x4D4D)){t=i+6;break}
+    if(t<0)return out;
+    const le=v.getUint16(t)===0x4949,u2=p=>v.getUint16(p,le),u4=p=>v.getUint32(p,le);
+    const look=(ifd,id)=>{const n=u2(ifd);for(let i=0;i<n;i++){const p=ifd+2+i*12;if(u2(p)===id)return p+8}return 0};
+    const ifd0=t+u4(t+4);
+    try{const s=look(ifd0,0x8769),at=s&&look(t+u4(s),0x9003);
+      if(at){const m=String.fromCharCode(...a.subarray(t+u4(at),t+u4(at)+16)).match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)$/);if(m&&+m[1]>=1900)out.taken=`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`}}catch{}
+    const g=look(ifd0,0x8825);
+    if(g){const gi=t+u4(g),deg=(id,ref)=>{const p=look(gi,id),r=look(gi,ref);if(!p)return NaN;const o=t+u4(p),q=i=>{const n=u4(o+i*8),d=u4(o+i*8+4);return d?n/d:i?0:NaN};
+        const x=q(0)+q(1)/60+q(2)/3600,c=r?String.fromCharCode(a[r]):'';return c==='S'||c==='W'?-x:x};
+      const lat=deg(2,1),lon=deg(4,3);if(Math.abs(lat)<=90&&Math.abs(lon)<=180&&(lat||lon))out.gps=[lat,lon]}
+  }catch{}
+  return out;
 }
+/* ---------- Ortsnamen aus dem mitgelieferten Verzeichnis, ohne Onlinedienst ---------- */
+let placeData=null;
+function loadPlaces(){return placeData||(placeData=fetch('orte.txt').then(r=>{if(!r.ok)throw new Error('orte.txt '+r.status);return r.text()}).then(t=>t.split('\n').map(l=>{const x=l.split('\t');return[x[0]/1000,x[1]/1000,x[2]/10,x[3]]})).catch(e=>{placeData=null;throw e}))}
+async function placeName([lat,lon]){
+  const k=Math.cos(lat*Math.PI/180);let best=null,bs=1e9,bd=0;
+  for(const p of await loadPlaces()){
+    const dy=(p[0]-lat)*111.2;if(dy<-30)continue;if(dy>30)break;
+    let dl=Math.abs(p[1]-lon);if(dl>180)dl=360-dl;const d=Math.hypot(dy,dl*k*111.2);
+    /* große Orte reichen weiter: ihr ungefährer Radius wird abgezogen */
+    if(d-p[2]<bs){bs=d-p[2];bd=d;best=p}
+  }
+  return!best||bd>25?'':(bs>4?'bei ':'')+best[3];
+}
+const locate=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),no,{timeout:20000,maximumAge:300000}):no(new Error('kein GPS')));
 function videoThumb(file){
   return new Promise(res=>{
     const u=URL.createObjectURL(file),v=h('video',{muted:true,playsInline:true,preload:'auto'});
@@ -376,9 +396,9 @@ async function prepare(file){
   const ext=(file.name.split('.').pop()||'').toLowerCase();
   let type=file.type||({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',mp4:'video/mp4',mp3:'audio/mpeg',pdf:'application/pdf'})[ext]||'';
   const kind=/^(image|video|audio)\//.test(type)?type.split('/')[0]:'file';
-  let blob=file,small=null,taken=null;
+  let blob=file,small=null,info={};
   if(kind==='image'){
-    taken=await exifDate(file);
+    info=await exif(file);
     try{
       const bm=await createImageBitmap(file,{imageOrientation:'from-image'});
       small=await shrink(bm,bm.width,bm.height,640,.8);
@@ -388,20 +408,35 @@ async function prepare(file){
   }else if(kind==='video')small=await videoThumb(file);
   /* Kopie anlegen, damit nichts von der Originaldatei in der Galerie abhängt */
   const id=uid();
-  return{meta:{id,kind,type,name:file.name||'Datei',caption:''},rec:{id,blob:new Blob([blob],{type}),thumb:small},taken};
+  return{meta:{id,kind,type,name:file.name||'Datei',caption:''},rec:{id,blob:new Blob([blob],{type}),thumb:small},taken:info.taken,gps:info.gps};
 }
 /* ---------- Schreiben ---------- */
 function openEdit(old){
   const e=old?structuredClone(entries.find(x=>x.id===old.id)||old):{id:uid(),date:isoMin(new Date()),title:'',text:'',place:'',tags:[],media:[],created:Date.now(),updated:0};
-  let timer,gone=false,chain=Promise.resolve(),rec=null;
+  let timer,gone=false,open=true,chain=Promise.resolve(),rec=null;
   const state=h('span',{class:'sp',role:'status'}),mediaBox=h('div',{}),hint=h('div',{}),recBox=h('div',{});
-  const filled=()=>e.title.trim()||e.text.trim()||e.place.trim()||e.tags.length||e.media.length;
+  const filled=()=>e.title.trim()||e.text.trim()||(e.place.trim()&&e.placeBy!=='gps')||e.tags.length||e.media.length;
   const save=()=>{clearTimeout(timer);timer=null;if(gone||!filled())return Promise.resolve();
     return saveEntry(e).then(()=>{state.textContent='Gespeichert';prefs.set('draft',layers.some(l=>l.el===el)?e.id:null)}).catch(problem)};
   const touch=()=>{state.textContent='';clearTimeout(timer);timer=setTimeout(save,500)};
   const grow=t=>{t.style.height='auto';t.style.height=t.scrollHeight+2+'px'};
   const field=(k,props)=>h('input',{value:e[k],autocomplete:'off',...props,oninput:ev=>{e[k]=ev.target.value;touch()}});
-  const date=h('input',{type:'datetime-local',id:'f-date',value:e.date,onchange:ev=>{if(ev.target.value){e.date=ev.target.value.slice(0,16);hint.replaceChildren();touch()}else ev.target.value=e.date}});
+  /* Ort: von Hand Eingetragenes wird nie überschrieben, ein Foto schlägt den aktuellen Standort */
+  if(e.place&&!e.placeBy)e.placeBy='hand';
+  const place=h('input',{id:'f-place',list:'places',autocomplete:'off',value:e.place,oninput:()=>{setPlace(place.value,'hand');touch()}}),from=h('p',{class:'soft',style:'font-size:14px;margin:4px 0 0',role:'status'});
+  const showFrom=()=>from.textContent=e.placeBy==='gps'?'Aktueller Standort':e.placeBy==='foto'?'Aus dem Foto übernommen':'';
+  const setPlace=(name,by,geo)=>{e.place=name;e.placeBy=by;if(geo)e.geo=geo.map(x=>+x.toFixed(5));else delete e.geo;if(place.value!==name)place.value=name;showFrom()};
+  const setDate=d=>{if(e.placeBy==='gps'&&d.slice(0,10)!==e.date.slice(0,10))setPlace('');e.date=date.value=d;hint.replaceChildren();touch()};
+  const here=async asked=>{
+    if(asked)from.textContent='Standort wird gesucht …';
+    let g,n;try{g=await locate();n=await placeName(g)}catch(x){if(asked){showFrom();ask('Standort nicht gefunden',x.code===1?'Bitte erlaube dem Tagebuch in den Einstellungen deines Handys oder Browsers den Standort.':'Schalte den Standort am Handy ein und versuche es noch einmal, oder trage den Ort selbst ein.')}return}
+    if(gone||(!asked&&(e.placeBy||e.date.slice(0,10)!==isoDay(new Date()))))return showFrom();
+    if(!n)return void(asked?from.textContent='In der Nähe ist kein Ort bekannt.':0);
+    if(open){setPlace(n,asked?'hand':'gps',g);if(filled())touch();return}
+    /* Schon geschlossen: nur ergänzen, wenn der Eintrag seitdem unverändert ist */
+    const now=entries.find(x=>x.id===e.id);if(now&&now.updated===e.updated){setPlace(n,'gps',g);await saveEntry(e).catch(console.warn);if(!layers.length)render()}
+  };
+  const date=h('input',{type:'datetime-local',id:'f-date',value:e.date,onchange:ev=>{if(ev.target.value)setDate(ev.target.value.slice(0,16));else ev.target.value=e.date}});
   const text=h('textarea',{id:'f-text',placeholder:'Was ist passiert?','aria-label':'Text',value:'',oninput:ev=>{e.text=ev.target.value;grow(text);touch()}});text.value=e.text;
   const drawMedia=()=>mediaBox.replaceChildren(...e.media.map(m=>{
     const c=h('textarea',{placeholder:'Kommentar','aria-label':'Kommentar zu '+m.name,oninput:ev=>{m.caption=ev.target.value;grow(c);touch()}});c.value=m.caption;setTimeout(()=>grow(c));
@@ -415,10 +450,11 @@ function openEdit(old){
       toast(files.length>1?`Wird gespeichert, ${i+1} von ${files.length}`:'Wird gespeichert',true);
       try{
         const p=await prepare(files[i]);if(gone)break;e.media.push(p.meta);
+        if(p.gps&&(!e.placeBy||e.placeBy==='gps')){const n=await placeName(p.gps).catch(()=>'');if(n&&(!e.placeBy||e.placeBy==='gps'))setPlace(n,'foto',p.gps)}
         try{await saveEntry(e,p.rec)}catch(x){e.media=e.media.filter(m=>m!==p.meta);throw x}
         prefs.set('draft',layers.some(l=>l.el===el)?e.id:null);drawMedia();
         if(p.taken&&p.taken.slice(0,10)!==e.date.slice(0,10)&&!hint.firstChild)hint.append(h('div',{class:'note'},h('p',{},'Das Foto wurde am '+fmt(p.taken,{day:'numeric',month:'long',year:'numeric'})+' aufgenommen.'),
-          h('button',{class:'primary',onclick:()=>{e.date=date.value=p.taken;hint.replaceChildren();touch()}},'Dieses Datum übernehmen')));
+          h('button',{class:'primary',onclick:()=>setDate(p.taken)},'Dieses Datum übernehmen')));
       }catch(x){toast('');await problem(x)}
     }
     toast('');
@@ -450,10 +486,10 @@ function openEdit(old){
       h('div',{style:'height:10px'}),text,recBox,
       h('div',{class:'add'},[['photo','Foto',pick({accept:'image/*',capture:'environment'})],['video','Video',pick({accept:'video/*',capture:'environment'})],['gallery','Galerie',pick({accept:'image/*,video/*',multiple:true})],['mic','Ton',record],['file','Datei',pick({multiple:true})]]
         .map(([i,t,f])=>h('button',{onclick:f},ic(i),t))),
-      hint,mediaBox,h('label',{for:'f-place'},'Ort'),field('place',{id:'f-place',list:'places'}),places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags));
+      hint,mediaBox,h('label',{for:'f-place'},'Ort'),h('div',{style:'display:flex;gap:8px'},place,h('button',{class:'ic plain',style:'flex:none','aria-label':'Aktuellen Standort eintragen',onclick:()=>here(true)},ic('pin'))),from,places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags));
   const flush=()=>{if(timer)save()};
   document.addEventListener('visibilitychange',flush);addEventListener('pagehide',flush);
-  openLayer(el,{root:!old,close:async()=>{
+  openLayer(el,{root:!old,close:async()=>{open=false;
     document.removeEventListener('visibilitychange',flush);removeEventListener('pagehide',flush);prefs.set('draft',null);
     if(gone)return;e.tags=e.tags.filter(Boolean);
     const dirty=!!timer;if(dirty)save().then(after);
@@ -462,7 +498,7 @@ function openEdit(old){
     after();
   }});
   function after(){const top=layers.at(-1);if(top&&top.show&&!top.el.contains(document.activeElement))top.show();render()}
-  drawMedia();grow(text);if(!old)text.focus();
+  drawMedia();grow(text);showFrom();if(!old){text.focus();if(prefs.get('ort')!==false)here(false)}
 }
 /* ---------- Sicherung: gewöhnliche ZIP-Datei ---------- */
 const CRC=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n});
@@ -562,9 +598,11 @@ function viewSafe(){
     h('h2',{},'Einspielen oder auf das Tablet übertragen'),
     h('p',{class:'soft'},'Wähle eine Sicherungsdatei aus. Vorhandene Einträge bleiben erhalten, bei doppelten gilt die neuere Fassung.'),
     h('button',{class:'plain wide',onclick:()=>{const f=h('input',{type:'file',hidden:true,multiple:true,accept:'.zip,application/zip,application/octet-stream',onchange:()=>{const l=[...f.files];f.remove();if(l.length)restore(l)}});document.body.append(f);f.click()}},'Sicherung einspielen'),
+    h('h2',{},'Ort'),h('button',{class:'chip','aria-pressed':String(prefs.get('ort')!==false),onclick:()=>{prefs.set('ort',prefs.get('ort')===false);render()}},prefs.get('ort')===false?'Standort-Vorschlag ist aus':'Standort-Vorschlag ist an'),
+    h('p',{class:'soft',style:'margin-top:8px'},'Neue Einträge bekommen den Namen deines aktuellen Orts. Er wird auf dem Gerät ermittelt. Die genauen Koordinaten stehen im Eintrag und in der Sicherung.'),
     h('h2',{},'Speicherplatz'),use,
     install?h('button',{class:'plain wide',onclick:async()=>{install.prompt();await install.userChoice;install=null;render()}},'App auf den Startbildschirm legen'):null,
-    h('p',{class:'soft'},'Alles liegt nur auf diesem Gerät. Wenn du die App oder ihre Daten löschst, ist auch das Tagebuch weg. Version '+VERSION)].filter(Boolean);
+    h('p',{class:'soft'},'Alles liegt nur auf diesem Gerät. Wenn du die App oder ihre Daten löschst, ist auch das Tagebuch weg. Version '+VERSION+'. Ortsnamen: GeoNames, CC BY 4.0.')].filter(Boolean);
 }
 /* ---------- Start ---------- */
 function go(t){tab=t;scrollTo(0,0);render()}

@@ -1,6 +1,6 @@
 // Bei jeder neuen Version die Nummer erhöhen.
-const CACHE = 'tagebuch-app-1.0';
-const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const CACHE = 'tagebuch-app-1.1';
+const FILES = ['./', './index.html', './manifest.json', './orte.txt', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
@@ -15,6 +15,11 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
+    // Das große Ortsverzeichnis nur einmal je Version laden.
+    if (e.request.url.endsWith('/orte.txt')) {
+      const own = await c.match(e.request);
+      if (own) return own;
+    }
     const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; });
     net.catch(() => {});
     const hit = await c.match(e.request, { ignoreSearch: true }) || (e.request.mode === 'navigate' && await c.match('./index.html'));
