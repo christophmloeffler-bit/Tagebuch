@@ -160,7 +160,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.5';
+const VERSION='1.6';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -184,7 +184,7 @@ const ICONS={
  photo:'M4 8h4l2-3h4l2 3h4v11H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z',
  video:'M3 7h12v10H3zM15 11l6-3v8l-6-3z', gallery:'M4 4h16v16H4zM4 16l5-5 5 5 2-2 4 4M15 8h.01',
  mic:'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
- file:'M6 3h8l4 4v14H6zM14 3v4h4', wave:'M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4', chap:'M6 3h12v18l-6-4-6 4z', show:'M3 5h18v11H3zM8 21l4-5 4 5', send:'M12 15V3M8 7l4-4 4 4M5 12v8h14v-8',
+ file:'M6 3h8l4 4v14H6zM14 3v4h4', help:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.8h.01', wave:'M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4', chap:'M6 3h12v18l-6-4-6 4z', show:'M3 5h18v11H3zM8 21l4-5 4 5', send:'M12 15V3M8 7l4-4 4 4M5 12v8h14v-8',
  play:'M8 5l11 7-11 7z', pin:'M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11zM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'
 };
 function ic(n){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');
@@ -312,11 +312,27 @@ function render(){
   $('#blank').style.visibility=entries.length?'':'hidden';
   scrollTo(0,y);
 }
+/* ---------- Kurzanleitung ---------- */
+const headBook=()=>h('div',{style:'display:flex;justify-content:space-between;align-items:flex-start;margin-right:-8px'},h('h1',{},'Tagebuch'),h('button',{class:'ic','aria-label':'Kurzanleitung',style:'color:var(--blue);margin-top:-4px',onclick:openHelp},ic('help')));
+function openHelp(){
+  const parts=[
+    ['Neuer Eintrag','Tippe auf das Plus und schreib los'+(Speech?', oder tippe auf „Diktieren“ und sprich':'')+'. Datum, Uhrzeit und Ort trägt die App nach Möglichkeit selbst ein, du kannst alles ändern. Gespeichert wird automatisch. Mit „Fertig“ schließt du den Eintrag.'],
+    Speech&&['Diktieren','„Komma“, „Fragezeichen“, „Ausrufezeichen“, „neue Zeile“ und „neuer Absatz“ kannst du mitsprechen, „Punkt“ direkt vor einer Pause. Zum Erkennen geht das Gesprochene in der Regel über das Internet an den Anbieter des Browsers.'],
+    ['Bilder und mehr','Mit „Foto“ und „Video“ nimmst du direkt auf. „Galerie“ holt vorhandene Bilder und Videos, „Ton“ nimmt eine Sprachnotiz auf, „Datei“ hängt alles andere an. Neben jedem Bild ist Platz für einen Kommentar.'],
+    ['Lesen und ändern','Tippe auf einen Eintrag und dann auf „Bearbeiten“. Dort löschst du ihn auch, mit dem Papierkorb oben links.'],
+    ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
+    ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einer Reise. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben. Einträge, die du als „Privat“ markiert hast, kommen dort nie vor.'],
+    ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und kopiere die Datei auf deinen PC oder in deine Cloud. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
+    ['Tablet oder neues Handy','Öffne dort das Tagebuch und wähle unter „Sicherung“ den Punkt „Sicherung einspielen“.']
+  ].filter(Boolean);
+  openLayer(h('section',{class:'layer'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back'))),
+    h('div',{class:'body'},h('h1',{},'Kurzanleitung'),parts.map(([t,x])=>[h('h2',{},t),h('p',{style:'max-width:62ch'},x)]))),{root:true});
+}
 function viewBook(){
-  if(!entries.length)return[h('h1',{},'Tagebuch'),h('div',{class:'empty'},h('h2',{},'Was war heute?'),
+  if(!entries.length)return[headBook(),h('div',{class:'empty'},h('h2',{},'Was war heute?'),
     h('p',{class:'soft'},'Ein Satz oder ein Foto genügt. Datum und Uhrzeit trägt die App selbst ein.'),
     h('button',{class:'primary',onclick:()=>openEdit()},'Ersten Eintrag schreiben'))];
-  const out=[h('h1',{},'Tagebuch')],n=unsaved(),last=prefs.get('backup');
+  const out=[headBook()],n=unsaved(),last=prefs.get('backup');
   if(n>=3&&Date.now()-(last||entries.at(-1).created)>7*864e5)out.push(h('div',{class:'note'},
     h('p',{},(n===1?'Ein Eintrag ist':n+' Einträge sind')+' noch nicht gesichert. Ohne Sicherung sind sie weg, wenn das Gerät verloren geht.'),
     h('button',{class:'primary',onclick:()=>go('safe')},'Zur Sicherung')));
