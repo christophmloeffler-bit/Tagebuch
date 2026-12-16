@@ -45,7 +45,11 @@ nav button[aria-current=page]{color:var(--blue);font-weight:700}
 .card.on{box-shadow:0 0 0 2px var(--blue)}
 .card .in{display:block;padding:12px 14px 13px}
 .card strong{display:block;font-size:17px;line-height:1.35;margin-bottom:2px}
-.card .ex{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-family:var(--text);white-space:pre-line}
+.card .ex{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;font-family:var(--text);white-space:pre-line}
+div.card .go{display:block;width:100%;text-align:left;padding:0;min-height:0;border-radius:14px}
+div.card .go:focus-visible{outline-offset:-3px}
+.card .ex.all{display:block}
+.card .mehr{display:block;width:100%;text-align:left;padding:0 14px 4px;color:var(--blue);font-size:15px;font-weight:600}
 .card .meta{display:block;font-size:14px;color:var(--soft);margin-top:4px}
 .strip{display:grid;gap:2px;grid-auto-flow:column;grid-auto-columns:1fr;height:150px}
 .strip.one{height:200px}
@@ -161,7 +165,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.7';
+const VERSION='1.8';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -278,17 +282,24 @@ function marked(t,ws){
 }
 function excerpt(t,ws){
   if(ws.length){const i=Math.min(...ws.map(w=>{const x=t.toLowerCase().indexOf(w);return x<0?1e9:x}));if(i<1e9&&i>70)t='… '+t.slice(i-40)}
-  return t.slice(0,260);
+  return t.slice(0,600);
 }
+/* Aufgeklappte Einträge bleiben offen, solange die App läuft. „Mehr“ erscheint nur, wenn wirklich etwas fehlt. */
+const unfolded=new Set();
+const fit=new ResizeObserver(l=>l.forEach(x=>{const t=x.target;if(!t.isConnected)return fit.unobserve(t);if(!t.classList.contains('all'))t.more.hidden=t.scrollHeight<=t.clientHeight+2}));
 function card(e,ws=[],open){
   const vis=e.media.filter(m=>m.kind==='image'||m.kind==='video'),oth=e.media.filter(m=>m.kind==='audio'||m.kind==='file');
   const cap=ws.length&&e.media.find(m=>ws.some(w=>m.caption.toLowerCase().includes(w)));
   const body=excerpt(e.text,ws)||(cap?'':vis[0]?vis[0].caption:'');
   const meta=[e.date.slice(11)+' Uhr',e.place,e.private&&'Privat',oth.some(m=>m.kind==='audio')&&'Ton',oth.some(m=>m.kind==='file')&&'Datei'].filter(Boolean).join(' · ');
-  return h('button',{class:'card'+(current===e.id?' on':''),'data-e':e.id,onclick:open||(()=>openRead(e.id))},
+  const ex=h('span',{class:'ex'}),mehr=h('button',{class:'mehr',hidden:true,onclick:()=>{unfolded.has(e.id)?unfolded.delete(e.id):unfolded.add(e.id);fold();if(!unfolded.has(e.id)&&box.getBoundingClientRect().top<0)box.scrollIntoView({block:'center'})}});
+  const fold=()=>{const on=unfolded.has(e.id)&&!!e.text;ex.classList.toggle('all',on);ex.replaceChildren(...marked(on?e.text:body,ws));mehr.textContent=on?'Weniger anzeigen':'Mehr anzeigen';mehr.setAttribute('aria-expanded',String(on));if(on)mehr.hidden=false};
+  ex.more=mehr;if(body){fold();fit.observe(ex)}
+  const box=h('div',{class:'card'+(current===e.id?' on':''),'data-e':e.id},h('button',{class:'go',onclick:open||(()=>openRead(e.id))},
     vis.length?h('span',{class:'strip'+(vis.length===1?' one':'')},vis.slice(0,3).map((m,i)=>thumb(m,i===2&&vis.length>3?vis.length-3:0))):null,
-    h('span',{class:'in'},e.title?h('strong',{},marked(e.title,ws)):null,body?h('span',{class:'ex'},marked(body,ws)):null,
-      cap?h('span',{class:'ex'},'Bildkommentar: ',marked(cap.caption,ws)):null,h('span',{class:'meta'},marked(meta,ws))));
+    h('span',{class:'in'},e.title?h('strong',{},marked(e.title,ws)):null,body?ex:null,
+      cap?h('span',{class:'ex'},'Bildkommentar: ',marked(cap.caption,ws)):null,h('span',{class:'meta'},marked(meta,ws)))),body?mehr:null);
+  return box;
 }
 function list(items,ws,months=true){
   const out=[];let mo='',d='';
@@ -320,7 +331,7 @@ function openHelp(){
     ['Neuer Eintrag','Tippe auf das Plus und schreib los'+(Speech?', oder tippe auf „Diktieren“ und sprich':'')+'. Datum, Uhrzeit und Ort trägt die App nach Möglichkeit selbst ein, du kannst alles ändern. Gespeichert wird automatisch. Mit „Fertig“ schließt du den Eintrag.'],
     Speech&&['Diktieren','Das Mikrofon neben einem Feld schreibt genau in dieses Feld. „Komma“, „Fragezeichen“, „Ausrufezeichen“, „neue Zeile“ und „neuer Absatz“ kannst du mitsprechen, „Punkt“ direkt vor einer Pause. Zum Erkennen geht das Gesprochene in der Regel über das Internet an den Anbieter des Browsers.'],
     ['Bilder und mehr','Mit „Foto“ und „Video“ nimmst du direkt auf. „Galerie“ holt vorhandene Bilder und Videos, „Ton“ nimmt eine Sprachnotiz auf, „Datei“ hängt alles andere an. Neben jedem Bild ist Platz für einen Kommentar'+(Speech?', zum Tippen oder zum Sprechen über das Mikrofon daneben':'')+'.'],
-    ['Lesen und ändern','Tippe auf einen Eintrag und dann auf „Bearbeiten“. Dort löschst du ihn auch, mit dem Papierkorb oben links.'],
+    ['Lesen und ändern','Lange Texte klappst du in der Übersicht mit „Mehr anzeigen“ auf. Tippst du auf den Eintrag selbst, öffnet er sich ganz, mit allen Bildern. Zum Ändern tippst du dort auf „Bearbeiten“. Dort löschst du den Eintrag auch, mit dem Papierkorb oben links.'],
     ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
     ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einer Reise. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben. Einträge, die du als „Privat“ markiert hast, kommen dort nie vor.'],
     ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und kopiere die Datei auf deinen PC oder in deine Cloud. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
