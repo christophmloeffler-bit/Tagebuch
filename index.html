@@ -82,7 +82,8 @@ label{display:block;font-size:14px;color:var(--soft);margin:14px 0 4px}
 .add button{background:var(--tint);padding:10px 0 8px;min-height:68px;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:4px}
 .mi{display:grid;grid-template-columns:88px minmax(0,1fr) 48px;gap:8px;align-items:center;margin-bottom:10px}
 .mi .th{height:88px;border-radius:12px}
-.mi textarea{min-height:88px}
+.mi textarea{min-height:96px}.mi .side{display:grid}.mi .say{grid-column:1/-1}.mi .rec{margin:0 0 6px}
+.say:empty{display:none}.withmic{display:flex;gap:8px;align-items:flex-start}.withmic>input,.withmic>textarea{flex:1;min-width:0}.mic{flex:none;color:var(--blue)}.mic[aria-pressed=true]{background:var(--blue);color:var(--onblue)}
 .rec{display:flex;align-items:center;gap:12px;background:var(--tint);border-radius:14px;padding:8px 8px 8px 16px;margin:14px 0}
 .rec span{flex:1;font-variant-numeric:tabular-nums}
 .rec i{width:14px;height:14px;border-radius:50%;background:var(--red)}
@@ -116,7 +117,7 @@ label{display:block;font-size:14px;color:var(--soft);margin:14px 0 4px}
 .sel.off .card{opacity:.6}
 .check{display:flex;align-items:center;gap:12px;min-height:48px;font-size:16px;color:var(--ink);margin-top:16px;cursor:pointer}
 .check input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none;margin:0;accent-color:var(--blue)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two input{padding-left:10px;padding-right:6px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.two input{padding-left:10px;padding-right:6px}
 /* Präsentation */
 .show{background:#0a0f22}
 .show .slide{position:relative;padding:calc(64px + var(--safet)) 24px calc(44px + var(--safeb))}
@@ -160,7 +161,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.6';
+const VERSION='1.7';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -317,8 +318,8 @@ const headBook=()=>h('div',{style:'display:flex;justify-content:space-between;al
 function openHelp(){
   const parts=[
     ['Neuer Eintrag','Tippe auf das Plus und schreib los'+(Speech?', oder tippe auf „Diktieren“ und sprich':'')+'. Datum, Uhrzeit und Ort trägt die App nach Möglichkeit selbst ein, du kannst alles ändern. Gespeichert wird automatisch. Mit „Fertig“ schließt du den Eintrag.'],
-    Speech&&['Diktieren','„Komma“, „Fragezeichen“, „Ausrufezeichen“, „neue Zeile“ und „neuer Absatz“ kannst du mitsprechen, „Punkt“ direkt vor einer Pause. Zum Erkennen geht das Gesprochene in der Regel über das Internet an den Anbieter des Browsers.'],
-    ['Bilder und mehr','Mit „Foto“ und „Video“ nimmst du direkt auf. „Galerie“ holt vorhandene Bilder und Videos, „Ton“ nimmt eine Sprachnotiz auf, „Datei“ hängt alles andere an. Neben jedem Bild ist Platz für einen Kommentar.'],
+    Speech&&['Diktieren','Das Mikrofon neben einem Feld schreibt genau in dieses Feld. „Komma“, „Fragezeichen“, „Ausrufezeichen“, „neue Zeile“ und „neuer Absatz“ kannst du mitsprechen, „Punkt“ direkt vor einer Pause. Zum Erkennen geht das Gesprochene in der Regel über das Internet an den Anbieter des Browsers.'],
+    ['Bilder und mehr','Mit „Foto“ und „Video“ nimmst du direkt auf. „Galerie“ holt vorhandene Bilder und Videos, „Ton“ nimmt eine Sprachnotiz auf, „Datei“ hängt alles andere an. Neben jedem Bild ist Platz für einen Kommentar'+(Speech?', zum Tippen oder zum Sprechen über das Mikrofon daneben':'')+'.'],
     ['Lesen und ändern','Tippe auf einen Eintrag und dann auf „Bearbeiten“. Dort löschst du ihn auch, mit dem Papierkorb oben links.'],
     ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
     ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einer Reise. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben. Einträge, die du als „Privat“ markiert hast, kommen dort nie vor.'],
@@ -496,6 +497,31 @@ function dictate({onText,onLive,onEnd}){
   return{stop(){on=false;try{r.stop()}catch{}setTimeout(()=>{if(!ended){const x=r;r=null;commit();try{x.abort()}catch{}stop()}},2500)},
     finish(){on=false;const x=r;r=null;commit();try{x.abort()}catch{}stop()}};
 }
+/* Ein Mikrofon für ein beliebiges Textfeld. Es läuft immer nur ein Diktat, das Feld erfährt davon über sein input-Ereignis. */
+let dictNow=null;
+const endDict=()=>dictNow&&dictNow.finish();
+document.addEventListener('visibilitychange',()=>{if(document.hidden)endDict()});
+const DERR={'not-allowed':'Bitte erlaube der App in den Einstellungen deines Handys das Mikrofon.','audio-capture':'Das Mikrofon wird gerade von einer anderen App benutzt oder ist nicht verfügbar.',network:'Zum Diktieren braucht Chrome eine Internetverbindung.'};
+function micFor(field,label,{big,replace,blocked}={}){
+  const box=h('div',{class:'say'});let mine=null,been=false;
+  field.addEventListener('focus',()=>been=true);
+  const btn=h('button',{class:big?'plain':'ic mic',hidden:!Speech,'aria-label':big?null:label,'aria-pressed':big?null:'false',style:big?'display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:10px':null,onclick:()=>{
+    if(mine)return mine.stop();
+    if(blocked&&blocked())return toast('Beende zuerst die Tonaufnahme.');
+    endDict();let first=true;
+    const said=h('span',{},'Sprich jetzt …');
+    box.replaceChildren(h('div',{class:'rec',style:'align-items:flex-start;padding-top:12px;padding-bottom:12px'},h('i',{style:'margin-top:6px;flex:none'}),said,h('button',{class:'primary',onclick:()=>{if(mine){said.textContent='Einen Moment …';mine.stop()}}},'Stopp')));
+    if(big)btn.hidden=true;else btn.setAttribute('aria-pressed','true');
+    mine=dictNow=dictate({onLive:t=>said.textContent=t||'Sprich weiter …',
+      onText:t=>{
+        const v=replace&&first?'':field.value,i=been&&v?field.selectionStart:v.length,j=been&&v?field.selectionEnd:v.length,a=v.slice(0,i),b=v.slice(j);first=false;
+        let n=spoken(t,a);if(field.tagName==='INPUT')n=n.replace(/\n+/g,' ');if(replace)n=n.replace(/[.,]$/,'');
+        field.value=a+n+(b&&!/^[\s.,!?]/.test(b)&&!/\s$/.test(n)?' ':'')+b;field.selectionStart=field.selectionEnd=(a+n).length;field.dispatchEvent(new Event('input'))},
+      onEnd:f=>{if(dictNow===mine)dictNow=null;mine=null;box.replaceChildren();if(big)btn.hidden=false;else btn.setAttribute('aria-pressed','false');
+        if(f&&field.isConnected)ask('Diktieren nicht möglich',DERR[f]||'Die Spracherkennung steht hier nicht zur Verfügung. Nimm stattdessen das Mikrofon deiner Tastatur. (Meldung: '+f+')')}});
+  }},ic('mic'),big?label:null);
+  return{btn,box};
+}
 /* ---------- Schreiben ---------- */
 function openEdit(old){
   const e=old?structuredClone(entries.find(x=>x.id===old.id)||old):{id:uid(),date:isoMin(new Date()),title:'',text:'',place:'',tags:[],media:[],created:Date.now(),updated:0};
@@ -524,13 +550,14 @@ function openEdit(old){
   };
   const date=h('input',{type:'datetime-local',id:'f-date',value:e.date,onchange:ev=>{if(ev.target.value)setDate(ev.target.value.slice(0,16));else ev.target.value=e.date}});
   const text=h('textarea',{id:'f-text',placeholder:'Was ist passiert?','aria-label':'Text',value:'',oninput:ev=>{e.text=ev.target.value;grow(text);touch()}});text.value=e.text;
-  const drawMedia=()=>mediaBox.replaceChildren(...e.media.map(m=>{
-    const c=h('textarea',{placeholder:'Kommentar','aria-label':'Kommentar zu '+m.name,oninput:ev=>{m.caption=ev.target.value;grow(c);touch()}});c.value=m.caption;setTimeout(()=>grow(c));
-    return h('div',{class:'mi'},thumb(m),c,h('button',{class:'ic danger','aria-label':m.name+' entfernen',onclick:async()=>{
+  const blocked=()=>!!rec;
+  const drawMedia=()=>{if(dictNow&&mediaBox.querySelector('.rec'))endDict();mediaBox.replaceChildren(...e.media.map(m=>{
+    const c=h('textarea',{placeholder:'Kommentar','aria-label':'Kommentar zu '+m.name,oninput:ev=>{m.caption=ev.target.value;grow(c);touch()}});c.value=m.caption;setTimeout(()=>grow(c));const mic=micFor(c,'Kommentar zu '+m.name+' diktieren',{blocked});
+    return h('div',{class:'mi'},thumb(m),c,h('div',{class:'side'},mic.btn,h('button',{class:'ic danger','aria-label':m.name+' entfernen',onclick:async()=>{
       if(!await ask('Aus dem Eintrag entfernen?','Die Datei wird aus dem Tagebuch gelöscht. Das Original in deiner Galerie bleibt erhalten.','Entfernen',true))return;
-      e.media=e.media.filter(x=>x!==m);drawMedia();
+      endDict();e.media=e.media.filter(x=>x!==m);drawMedia();
       try{e.updated=Date.now();const copy=structuredClone(e);await tx('readwrite',(es,ms)=>{ms.delete(m.id);es.put(copy)});remember(copy)}catch(x){problem(x)}
-    }},ic('trash')))}));
+    }},ic('trash'))),mic.box)}))};
   const add=files=>{files=[...files];if(!files.length)return;chain=chain.then(async()=>{
     for(let i=0;i<files.length;i++){
       toast(files.length>1?`Wird gespeichert, ${i+1} von ${files.length}`:'Wird gespeichert',true);
@@ -554,22 +581,8 @@ function openEdit(old){
     const fs=[];for(const f of hs)try{fs.push(await f.getFile())}catch(x){await problem(x)}
     add(fs);
   };
-  let dict=null;
-  const DERR={'not-allowed':'Bitte erlaube der App in den Einstellungen deines Handys das Mikrofon.','audio-capture':'Das Mikrofon wird gerade von einer anderen App benutzt oder ist nicht verfügbar.',network:'Zum Diktieren braucht Chrome eine Internetverbindung.'};
-  const speak=()=>{
-    if(dict)return dict.stop();
-    if(rec)return toast('Beende zuerst die Tonaufnahme.');
-    const said=h('span',{},'Sprich jetzt …');
-    recBox.replaceChildren(h('div',{class:'rec',style:'align-items:flex-start;padding-top:12px;padding-bottom:12px'},h('i',{style:'margin-top:6px;flex:none'}),said,h('button',{class:'primary',onclick:()=>{if(dict){said.textContent='Einen Moment …';dict.stop()}}},'Stopp')));
-    speakBtn.hidden=true;
-    dict=dictate({onLive:t=>said.textContent=t||'Sprich weiter …',
-      onText:t=>{const a=text.value.slice(0,text.selectionStart),b=text.value.slice(text.selectionEnd),n=spoken(t,a);
-        text.value=a+n+(b&&!/^[\s.,!?]/.test(b)&&!/\s$/.test(n)?' ':'')+b;text.selectionStart=text.selectionEnd=(a+n).length;e.text=text.value;grow(text);touch()},
-      onEnd:f=>{dict=null;recBox.replaceChildren();speakBtn.hidden=false;if(f&&!gone&&open)ask('Diktieren nicht möglich',DERR[f]||'Die Spracherkennung steht hier nicht zur Verfügung. Nimm stattdessen das Mikrofon deiner Tastatur. (Meldung: '+f+')')}});
-  };
-  const speakBtn=h('button',{class:'plain',hidden:!Speech,style:'display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:10px',onclick:speak},ic('mic'),'Diktieren');
   const record=async()=>{
-    if(rec)return;if(dict)dict.finish();
+    if(rec)return;endDict();
     if(!navigator.mediaDevices||!window.MediaRecorder)return ask('Aufnahme nicht möglich','Dieser Browser kann hier keinen Ton aufnehmen. Du kannst eine Tonaufnahme stattdessen über „Datei“ hinzufügen.');
     let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch{return ask('Kein Zugriff auf das Mikrofon','Bitte erlaube der App in den Einstellungen deines Handys das Mikrofon.')}
     const r=new MediaRecorder(stream),parts=[],t0=Date.now(),clock=h('span',{},'Aufnahme 0:00');
@@ -590,21 +603,23 @@ function openEdit(old){
     const names=[...new Set([...others.filter(x=>x.date.slice(0,10)===d),...others.sort((a,b)=>b.updated-a.updated)].map(x=>x.place.trim()))];
     places.replaceChildren(...names.filter(n=>n&&n!==e.place.trim()&&n.toLowerCase().includes(typed)).slice(0,6).map(n=>h('button',{class:'chip','aria-label':'Ort '+n+' eintragen',onclick:()=>{setPlace(n,'hand');touch()}},n)));
   };
+  const title=field('title',{placeholder:'Überschrift, wenn du magst','aria-label':'Überschrift',style:'font-weight:600'});
+  const tMic=micFor(title,'Überschrift diktieren',{blocked}),xMic=micFor(text,'Diktieren',{big:true,blocked}),pMic=micFor(place,'Ort diktieren',{replace:true,blocked});
   const el=h('section',{class:'layer'},h('div',{class:'bar'},
       h('button',{class:'ic danger','aria-label':'Eintrag löschen',onclick:async()=>{
         if(!filled()){back();return}
         if(!await ask('Eintrag löschen?','Text, Bilder und Kommentare dieses Eintrags werden endgültig gelöscht.','Löschen',true))return;
-        gone=true;if(dict)dict.finish();clearTimeout(timer);if(rec)await rec.stop();await chain;try{await dropEntry(e);back();toast('Eintrag gelöscht')}catch(x){gone=false;problem(x)}}},ic('trash')),
+        endDict();gone=true;clearTimeout(timer);if(rec)await rec.stop();await chain;try{await dropEntry(e);back();toast('Eintrag gelöscht')}catch(x){gone=false;problem(x)}}},ic('trash')),
       state,h('button',{class:'primary',onclick:back},'Fertig')),
-    h('div',{class:'body'},date,h('div',{style:'height:10px'}),field('title',{placeholder:'Überschrift, wenn du magst','aria-label':'Überschrift',style:'font-weight:600'}),
-      h('div',{style:'height:10px'}),text,speakBtn,recBox,
+    h('div',{class:'body'},date,h('div',{style:'height:10px'}),h('div',{class:'withmic'},title,tMic.btn),tMic.box,
+      h('div',{style:'height:10px'}),text,xMic.btn,xMic.box,recBox,
       h('div',{class:'add'},[['photo','Foto',pick({accept:'image/*',capture:'environment'})],['video','Video',pick({accept:'video/*',capture:'environment'})],['gallery','Galerie',pick({accept:'image/*,video/*',multiple:true})],['wave','Ton',record],['file','Datei',choose1({},pick({multiple:true}))]]
         .map(([i,t,f])=>h('button',{onclick:f},ic(i),t))),
-      hint,mediaBox,h('label',{for:'f-place'},'Ort'),h('div',{style:'display:flex;gap:8px'},place,h('button',{class:'ic plain',style:'flex:none','aria-label':'Aktuellen Standort eintragen',onclick:()=>here(true)},ic('pin'))),from,places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags,
+      hint,mediaBox,h('label',{for:'f-place'},'Ort'),h('div',{class:'withmic'},place,pMic.btn,h('button',{class:'ic plain',style:'flex:none','aria-label':'Aktuellen Standort eintragen',onclick:()=>here(true)},ic('pin'))),pMic.box,from,places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags,
       h('label',{class:'check'},h('input',{type:'checkbox',checked:!!e.private,onchange:ev=>{e.private=ev.target.checked;touch()}}),'Privat, kommt nie in Präsentation, PDF oder Webseite')));
-  const flush=()=>{if(dict&&document.hidden)dict.finish();if(timer)save()};
+  const flush=()=>{if(timer)save()};
   document.addEventListener('visibilitychange',flush);addEventListener('pagehide',flush);
-  openLayer(el,{root:!old,close:async()=>{open=false;if(dict)dict.finish();
+  openLayer(el,{root:!old,close:async()=>{endDict();open=false;
     document.removeEventListener('visibilitychange',flush);removeEventListener('pagehide',flush);prefs.set('draft',null);
     if(gone)return;e.tags=e.tags.filter(Boolean);
     const dirty=!!timer;if(dirty)save().then(after);
@@ -730,16 +745,17 @@ function editChap(old){
   const title=h('input',{id:'c-title',value:c.title,autocomplete:'off',placeholder:'z. B. Sommer an der Nordsee',style:'font-weight:600',oninput:ev=>{c.title=ev.target.value;touch()}});
   const dt=k=>h('input',{type:'date',id:'c-'+k,value:c[k],onchange:ev=>{if(!ev.target.value){ev.target.value=c[k];return}c[k]=ev.target.value;if(k==='from'&&c.to<c.from){c.to=c.from;$('#c-to').value=c.to}touch()}});
   const intro=h('textarea',{id:'c-intro',rows:4,placeholder:'Ein paar Sätze für die Titelseite, wenn du magst',oninput:ev=>{c.intro=ev.target.value;touch()}});intro.value=c.intro;
-  const done=async()=>{if(!c.title.trim()&&(dirty||old)){await ask('Wie soll das Kapitel heißen?','Ohne Namen kann es nicht gespeichert werden.');title.focus();return}
+  const cMic=micFor(title,'Namen diktieren'),iMic=micFor(intro,'Einleitung diktieren');
+  const done=async()=>{endDict();if(!c.title.trim()&&(dirty||old)){await ask('Wie soll das Kapitel heißen?','Ohne Namen kann es nicht gespeichert werden.');title.focus();return}
     await save();back();if(!old&&c.updated)setTimeout(()=>openChap(c.id),80)};
   openLayer(h('section',{class:'layer'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back')),h('span',{class:'sp'}),h('button',{class:'primary',onclick:done},'Fertig')),
-    h('div',{class:'body'},h('h1',{},old?'Kapitel bearbeiten':'Neues Kapitel'),h('label',{for:'c-title'},'Name'),title,
+    h('div',{class:'body'},h('h1',{},old?'Kapitel bearbeiten':'Neues Kapitel'),h('label',{for:'c-title'},'Name'),h('div',{class:'withmic'},title,cMic.btn),cMic.box,
       h('div',{class:'two'},h('div',{},h('label',{for:'c-from'},'Vom'),dt('from')),h('div',{},h('label',{for:'c-to'},'Bis'),dt('to'))),info,
-      h('label',{for:'c-intro'},'Einleitung'),intro,
+      h('label',{for:'c-intro'},'Einleitung'),h('div',{class:'withmic'},intro,iMic.btn),iMic.box,
       old?h('button',{class:'danger',style:'margin-top:24px;padding-left:0',onclick:async()=>{
         if(!await ask('Kapitel löschen?','Nur die Zusammenstellung wird gelöscht. Deine Einträge und Bilder bleiben erhalten.','Löschen',true))return;
         gone=true;clearTimeout(timer);try{await tx('readwrite',(e,m,cs)=>{cs.delete(c.id)});chapters=chapters.filter(x=>x.id!==c.id);back();toast('Kapitel gelöscht')}catch(x){gone=false;problem(x)}}},'Kapitel löschen'):null)),
-    {root:!old,close:()=>{if(dirty)save().then(()=>{const t=layers.at(-1);t&&t.show?t.show():render()})}});
+    {root:!old,close:()=>{endDict();if(dirty)save().then(()=>{const t=layers.at(-1);t&&t.show?t.show():render()})}});
   tell();if(!old)title.focus();
 }
 function openChap(id){
