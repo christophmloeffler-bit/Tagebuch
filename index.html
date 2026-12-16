@@ -160,7 +160,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.4';
+const VERSION='1.5';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -530,8 +530,8 @@ function openEdit(old){
     toast('');
   });return chain};
   const pick=props=>()=>{const f=h('input',{type:'file',hidden:true,...props,onchange:()=>{add(f.files);f.remove()}});document.body.append(f);f.click()};
-  /* Chrome auf Android hängt an ein normales Dateifeld immer Kamera und Videokamera an. Dieser Aufruf öffnet die Auswahl direkt. */
-  const MEDIA=[{description:'Bilder und Videos',accept:{'image/jpeg':['.jpg','.jpeg'],'image/png':['.png'],'image/webp':['.webp'],'image/gif':['.gif'],'image/heic':['.heic'],'image/heif':['.heif'],'video/mp4':['.mp4'],'video/webm':['.webm'],'video/quicktime':['.mov'],'video/3gpp':['.3gp']}}];
+  /* „Galerie“ nutzt das normale Feld: Nur für Bilder und Videos öffnet Chrome die Fotoauswahl von Android.
+     Bei beliebigen Dateien hängt Chrome dort Kamera und Videokamera an, deshalb ruft „Datei“ die Auswahl direkt auf. */
   const choose1=(opts,fallback)=>async()=>{
     if(!window.showOpenFilePicker)return fallback();
     let hs;try{hs=await showOpenFilePicker({multiple:true,...opts})}catch(x){if(x.name!=='AbortError'){console.warn(x);fallback()}return}
@@ -582,7 +582,7 @@ function openEdit(old){
       state,h('button',{class:'primary',onclick:back},'Fertig')),
     h('div',{class:'body'},date,h('div',{style:'height:10px'}),field('title',{placeholder:'Überschrift, wenn du magst','aria-label':'Überschrift',style:'font-weight:600'}),
       h('div',{style:'height:10px'}),text,speakBtn,recBox,
-      h('div',{class:'add'},[['photo','Foto',pick({accept:'image/*',capture:'environment'})],['video','Video',pick({accept:'video/*',capture:'environment'})],['gallery','Galerie',choose1({types:MEDIA,excludeAcceptAllOption:true},pick({accept:'image/*,video/*',multiple:true}))],['wave','Ton',record],['file','Datei',choose1({},pick({multiple:true}))]]
+      h('div',{class:'add'},[['photo','Foto',pick({accept:'image/*',capture:'environment'})],['video','Video',pick({accept:'video/*',capture:'environment'})],['gallery','Galerie',pick({accept:'image/*,video/*',multiple:true})],['wave','Ton',record],['file','Datei',choose1({},pick({multiple:true}))]]
         .map(([i,t,f])=>h('button',{onclick:f},ic(i),t))),
       hint,mediaBox,h('label',{for:'f-place'},'Ort'),h('div',{style:'display:flex;gap:8px'},place,h('button',{class:'ic plain',style:'flex:none','aria-label':'Aktuellen Standort eintragen',onclick:()=>here(true)},ic('pin'))),from,places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags,
       h('label',{class:'check'},h('input',{type:'checkbox',checked:!!e.private,onchange:ev=>{e.private=ev.target.checked;touch()}}),'Privat, kommt nie in Präsentation, PDF oder Webseite')));
