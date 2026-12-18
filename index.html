@@ -87,6 +87,10 @@ label{display:block;font-size:14px;color:var(--soft);margin:14px 0 4px}
 .mi{display:grid;grid-template-columns:88px minmax(0,1fr) 48px;gap:8px;align-items:center;margin-bottom:10px}
 .mi .th{height:88px;border-radius:12px}
 .mi textarea{min-height:96px}.mi .side{display:grid}.mi .say{grid-column:1/-1}.mi .rec{margin:0 0 6px}
+.under{display:flex;gap:8px;margin-top:10px}.under>*{flex:1 1 0;min-width:0}.under>button{margin-top:0!important}
+.priv{display:flex;align-items:center;justify-content:center;gap:10px;margin:0;min-height:48px;border-radius:12px;background:var(--tint);color:var(--ink);font-size:16px;font-weight:500;cursor:pointer}
+.priv input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none;margin:0;accent-color:var(--blue)}
+.free{min-height:44px;padding:0 4px;color:var(--blue);font-weight:600;font-size:15px}
 .say:empty{display:none}.withmic{display:flex;gap:8px;align-items:flex-start}.withmic>input,.withmic>textarea{flex:1;min-width:0}.mic{flex:none;color:var(--blue)}.mic[aria-pressed=true]{background:var(--blue);color:var(--onblue)}
 .rec{display:flex;align-items:center;gap:12px;background:var(--tint);border-radius:14px;padding:8px 8px 8px 16px;margin:14px 0}
 .rec span{flex:1;font-variant-numeric:tabular-nums}
@@ -165,7 +169,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.8';
+const VERSION='1.9';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -333,7 +337,8 @@ function openHelp(){
     ['Bilder und mehr','Mit „Foto“ und „Video“ nimmst du direkt auf. „Galerie“ holt vorhandene Bilder und Videos, „Ton“ nimmt eine Sprachnotiz auf, „Datei“ hängt alles andere an. Neben jedem Bild ist Platz für einen Kommentar'+(Speech?', zum Tippen oder zum Sprechen über das Mikrofon daneben':'')+'.'],
     ['Lesen und ändern','Lange Texte klappst du in der Übersicht mit „Mehr anzeigen“ auf. Tippst du auf den Eintrag selbst, öffnet er sich ganz, mit allen Bildern. Zum Ändern tippst du dort auf „Bearbeiten“. Dort löschst du den Eintrag auch, mit dem Papierkorb oben links.'],
     ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
-    ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einer Reise. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben. Einträge, die du als „Privat“ markiert hast, kommen dort nie vor.'],
+    ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einer Reise. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben.'],
+    ['Privat','Neue Einträge sind zunächst privat und kommen in keine Präsentation, kein PDF und keine Webseite. Nimm das Häkchen unter dem Textfeld weg, wenn du einen Eintrag zeigen möchtest, oder gib ihn später im Kapitel frei.'],
     ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und kopiere die Datei auf deinen PC oder in deine Cloud. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
     ['Tablet oder neues Handy','Öffne dort das Tagebuch und wähle unter „Sicherung“ den Punkt „Sicherung einspielen“.']
   ].filter(Boolean);
@@ -535,7 +540,7 @@ function micFor(field,label,{big,replace,blocked}={}){
 }
 /* ---------- Schreiben ---------- */
 function openEdit(old){
-  const e=old?structuredClone(entries.find(x=>x.id===old.id)||old):{id:uid(),date:isoMin(new Date()),title:'',text:'',place:'',tags:[],media:[],created:Date.now(),updated:0};
+  const e=old?structuredClone(entries.find(x=>x.id===old.id)||old):{id:uid(),date:isoMin(new Date()),title:'',text:'',place:'',tags:[],media:[],private:true,created:Date.now(),updated:0};
   let timer,gone=false,open=true,chain=Promise.resolve(),rec=null;
   const state=h('span',{class:'sp',role:'status'}),mediaBox=h('div',{}),hint=h('div',{}),recBox=h('div',{});
   const filled=()=>e.title.trim()||e.text.trim()||(e.place.trim()&&e.placeBy!=='gps')||e.tags.length||e.media.length;
@@ -623,11 +628,10 @@ function openEdit(old){
         endDict();gone=true;clearTimeout(timer);if(rec)await rec.stop();await chain;try{await dropEntry(e);back();toast('Eintrag gelöscht')}catch(x){gone=false;problem(x)}}},ic('trash')),
       state,h('button',{class:'primary',onclick:back},'Fertig')),
     h('div',{class:'body'},date,h('div',{style:'height:10px'}),h('div',{class:'withmic'},title,tMic.btn),tMic.box,
-      h('div',{style:'height:10px'}),text,xMic.btn,xMic.box,recBox,
+      h('div',{style:'height:10px'}),text,h('div',{class:'under'},xMic.btn,h('label',{class:'priv'},h('input',{type:'checkbox',checked:!!e.private,'aria-label':'Privat, kommt nie in Präsentation, PDF oder Webseite',onchange:ev=>{e.private=ev.target.checked;touch()}}),h('span',{},'Privat'))),xMic.box,recBox,
       h('div',{class:'add'},[['photo','Foto',pick({accept:'image/*',capture:'environment'})],['video','Video',pick({accept:'video/*',capture:'environment'})],['gallery','Galerie',pick({accept:'image/*,video/*',multiple:true})],['wave','Ton',record],['file','Datei',choose1({},pick({multiple:true}))]]
         .map(([i,t,f])=>h('button',{onclick:f},ic(i),t))),
-      hint,mediaBox,h('label',{for:'f-place'},'Ort'),h('div',{class:'withmic'},place,pMic.btn,h('button',{class:'ic plain',style:'flex:none','aria-label':'Aktuellen Standort eintragen',onclick:()=>here(true)},ic('pin'))),pMic.box,from,places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags,
-      h('label',{class:'check'},h('input',{type:'checkbox',checked:!!e.private,onchange:ev=>{e.private=ev.target.checked;touch()}}),'Privat, kommt nie in Präsentation, PDF oder Webseite')));
+      hint,mediaBox,h('label',{for:'f-place'},'Ort'),h('div',{class:'withmic'},place,pMic.btn,h('button',{class:'ic plain',style:'flex:none','aria-label':'Aktuellen Standort eintragen',onclick:()=>here(true)},ic('pin'))),pMic.box,from,places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags));
   const flush=()=>{if(timer)save()};
   document.addEventListener('visibilitychange',flush);addEventListener('pagehide',flush);
   openLayer(el,{root:!old,close:async()=>{endDict();open=false;
@@ -774,15 +778,18 @@ function openChap(id){
   const draw=()=>{
     const c=chapters.find(x=>x.id===id);if(!c)return back();
     const y=el.scrollTop,es=inRange(c),status=h('p',{class:'soft',role:'status'}),acts=h('div',{class:'acts'});
-    const act=(i,t,sub,fn,main)=>h('button',{class:main?'primary':'plain',onclick:()=>{const l=chosen(c);l.length?fn(c,l):ask('Noch nichts ausgewählt','Hake mindestens einen Eintrag an, der nicht privat ist.')}},ic(i),h('span',{},t,h('small',{},sub)));
+    const act=(i,t,sub,fn,main)=>h('button',{class:main?'primary':'plain',onclick:()=>{const l=chosen(c);l.length?fn(c,l):ask('Noch nichts ausgewählt','Private Einträge werden nicht gezeigt. Gib mindestens einen Eintrag frei und hake ihn an.')}},ic(i),h('span',{},t,h('small',{},sub)));
+    const priv=es.filter(e=>e.private);
+    const free=async l=>{try{for(const x of l)await saveEntry({...structuredClone(entries.find(y=>y.id===x.id)),private:false})}catch(x){await problem(x)}draw()};
+    const freeAll=priv.length>1?h('button',{class:'plain wide',onclick:async()=>{if(await ask('Alle freigeben?',priv.length+' private Einträge dieses Zeitraums erscheinen dann in Präsentation, PDF und Webseite, auch in anderen Kapiteln. Sieh sie vorher am besten kurz durch.','Alle freigeben'))free(priv)}},'Alle '+priv.length+' privaten Einträge freigeben'):null;
     const tell=()=>{status.textContent=es.length?chosen(c).length+' von '+cnt(es.length,'Eintrag','Einträgen')+' ausgewählt. Häkchen weg heißt: Der Eintrag bleibt im Tagebuch, wird hier aber nicht gezeigt.':'In diesem Zeitraum gibt es noch keine Einträge.'};
     if(es.length)acts.append(act('show','Präsentation starten','Vollbild, zum Weiterwischen',openShow,true),act('book','PDF erstellen','Zum Drucken und Verschicken',makePdf),act('send','Webseite erstellen','Eine Datei, die jeder Browser öffnet',makeHtml));
     el.replaceChildren(h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back')),h('span',{class:'sp'}),h('button',{class:'plain',onclick:()=>editChap(c)},'Bearbeiten')),
-      h('div',{class:'body'},h('p',{class:'soft'},span(c.from,c.to)),h('h1',{},c.title),c.intro?h('div',{class:'read'},c.intro):null,acts,status,
+      h('div',{class:'body'},h('p',{class:'soft'},span(c.from,c.to)),h('h1',{},c.title),c.intro?h('div',{class:'read'},c.intro):null,acts,status,freeAll,
         es.map(e=>{const row=h('div',{class:'sel'});const off=()=>row.classList.toggle('off',e.private||c.skip.includes(e.id));off();
           row.append(h('label',{},h('input',{type:'checkbox',checked:!e.private&&!c.skip.includes(e.id),disabled:!!e.private,'aria-label':(e.title||e.text.slice(0,40)||'Eintrag')+' vom '+longDay(e.date)+' zeigen',
             onchange:ev=>{c.skip=ev.target.checked?c.skip.filter(x=>x!==e.id):[...c.skip,e.id];off();tell();saveChap(c).catch(problem)}})),
-            h('div',{},h('p',{class:'soft',style:'margin:0 0 4px;font-size:14px'},fmt(e.date,{weekday:'long',day:'numeric',month:'long'})),card(e,[],()=>openRead(e.id,false))));return row})));
+            h('div',{},h('p',{class:'soft',style:'margin:0 0 4px;font-size:14px'},fmt(e.date,{weekday:'long',day:'numeric',month:'long'})),e.private?h('button',{class:'free',onclick:()=>free([e])},'Privat. Für Kapitel freigeben'):null,card(e,[],()=>openRead(e.id,false))));return row})));
     tell();el.scrollTop=y;
   };
   openLayer(el,{root:true,show:draw});draw();
