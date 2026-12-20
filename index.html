@@ -125,6 +125,9 @@ label{display:block;font-size:14px;color:var(--soft);margin:14px 0 4px}
 .sel.off .card{opacity:.6}
 .check{display:flex;align-items:center;gap:12px;min-height:48px;font-size:16px;color:var(--ink);margin-top:16px;cursor:pointer}
 .check input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none;margin:0;accent-color:var(--blue)}
+.check small{display:block;font-size:14px;color:var(--soft);line-height:1.4}.opts{border:0;margin:0 0 20px;padding:0;min-width:0}.opts legend{padding:0;font-weight:600}.opts .check{margin:8px 0 0}
+input[type=radio]{width:24px!important;min-height:24px!important;height:24px;flex:none;margin:0;padding:0;accent-color:var(--blue)}
+.every{display:flex;align-items:center;gap:10px;margin:8px 0 0 36px}.every input{width:88px!important;text-align:center}.every input:disabled{opacity:.5}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.two input{padding-left:10px;padding-right:6px}
 /* Präsentation */
 .show{background:#0a0f22}
@@ -169,7 +172,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.9';
+const VERSION='1.10';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -339,7 +342,7 @@ function openHelp(){
     ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
     ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einer Reise. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben.'],
     ['Privat','Neue Einträge sind zunächst privat und kommen in keine Präsentation, kein PDF und keine Webseite. Nimm das Häkchen unter dem Textfeld weg, wenn du einen Eintrag zeigen möchtest, oder gib ihn später im Kapitel frei.'],
-    ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und kopiere die Datei auf deinen PC oder in deine Cloud. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
+    ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und bewahre die Datei auf deinem PC oder in deiner Cloud auf. Weiter unten stellst du ein, ob du den Speicherort jedes Mal wählst und nach wie vielen Tagen dich das Tagebuch erinnert. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
     ['Tablet oder neues Handy','Öffne dort das Tagebuch und wähle unter „Sicherung“ den Punkt „Sicherung einspielen“.']
   ].filter(Boolean);
   openLayer(h('section',{class:'layer'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back'))),
@@ -349,10 +352,7 @@ function viewBook(){
   if(!entries.length)return[headBook(),h('div',{class:'empty'},h('h2',{},'Was war heute?'),
     h('p',{class:'soft'},'Ein Satz oder ein Foto genügt. Datum und Uhrzeit trägt die App selbst ein.'),
     h('button',{class:'primary',onclick:()=>openEdit()},'Ersten Eintrag schreiben'))];
-  const out=[headBook()],n=unsaved(),last=prefs.get('backup');
-  if(n>=3&&Date.now()-(last||entries.at(-1).created)>7*864e5)out.push(h('div',{class:'note'},
-    h('p',{},(n===1?'Ein Eintrag ist':n+' Einträge sind')+' noch nicht gesichert. Ohne Sicherung sind sie weg, wenn das Gerät verloren geht.'),
-    h('button',{class:'primary',onclick:()=>go('safe')},'Zur Sicherung')));
+  const out=[headBook()],r=reminder();if(r)out.push(r);
   out.push(...list(entries.slice(0,limit),[]));
   if(entries.length>limit){const s=h('div',{},'…');out.push(s);setTimeout(()=>more.observe(s))}
   return out;
@@ -541,11 +541,11 @@ function micFor(field,label,{big,replace,blocked}={}){
 /* ---------- Schreiben ---------- */
 function openEdit(old){
   const e=old?structuredClone(entries.find(x=>x.id===old.id)||old):{id:uid(),date:isoMin(new Date()),title:'',text:'',place:'',tags:[],media:[],private:true,created:Date.now(),updated:0};
-  let timer,gone=false,open=true,chain=Promise.resolve(),rec=null;
+  let timer,saving=Promise.resolve(),gone=false,open=true,chain=Promise.resolve(),rec=null;
   const state=h('span',{class:'sp',role:'status'}),mediaBox=h('div',{}),hint=h('div',{}),recBox=h('div',{});
   const filled=()=>e.title.trim()||e.text.trim()||(e.place.trim()&&e.placeBy!=='gps')||e.tags.length||e.media.length;
-  const save=()=>{clearTimeout(timer);timer=null;if(gone||!filled())return Promise.resolve();
-    return saveEntry(e).then(()=>{state.textContent='Gespeichert';prefs.set('draft',layers.some(l=>l.el===el)?e.id:null)}).catch(problem)};
+  const save=()=>{clearTimeout(timer);timer=null;if(gone||!filled())return saving;
+    return saving=saveEntry(e).then(()=>{state.textContent='Gespeichert';prefs.set('draft',layers.some(l=>l.el===el)?e.id:null)}).catch(problem)};
   const touch=()=>{state.textContent='';clearTimeout(timer);timer=setTimeout(save,500)};
   const grow=t=>{t.style.height='auto';t.style.height=t.scrollHeight+2+'px'};
   const field=(k,props)=>h('input',{value:e[k],autocomplete:'off',...props,oninput:ev=>{e[k]=ev.target.value;touch()}});
@@ -555,14 +555,15 @@ function openEdit(old){
   const showFrom=()=>from.textContent=e.placeBy==='gps'?'Aktueller Standort':e.placeBy==='foto'?'Aus dem Foto übernommen':'';
   const setPlace=(name,by,geo)=>{e.place=name;e.placeBy=by;if(geo)e.geo=geo.map(x=>+x.toFixed(5));else delete e.geo;if(place.value!==name)place.value=name;showFrom();drawPlaces()};
   const setDate=d=>{if(e.placeBy==='gps'&&d.slice(0,10)!==e.date.slice(0,10))setPlace('');e.date=date.value=d;hint.replaceChildren();drawPlaces();touch()};
+  let settle;const settled=new Promise(r=>settle=r);
   const here=async asked=>{
     if(asked)from.textContent='Standort wird gesucht …';
     let g,n;try{g=await locate();n=await placeName(g)}catch(x){if(asked){showFrom();ask('Standort nicht gefunden',x.code===1?'Bitte erlaube dem Tagebuch in den Einstellungen deines Handys oder Browsers den Standort.':'Schalte den Standort am Handy ein und versuche es noch einmal, oder trage den Ort selbst ein.')}return}
     if(gone||(!asked&&(e.placeBy||e.date.slice(0,10)!==isoDay(new Date()))))return showFrom();
     if(!n)return void(asked?from.textContent='In der Nähe ist kein Ort bekannt.':0);
     if(open){setPlace(n,asked?'hand':'gps',g);if(filled())touch();return}
-    /* Schon geschlossen: nur ergänzen, wenn der Eintrag seitdem unverändert ist */
-    const now=entries.find(x=>x.id===e.id);if(now&&now.updated===e.updated){setPlace(n,'gps',g);await saveEntry(e).catch(console.warn);if(!layers.length)render()}
+    /* Schon geschlossen: erst das Speichern abwarten, dann nur ergänzen, wenn der Eintrag seitdem unverändert ist */
+    await settled;const now=entries.find(x=>x.id===e.id);if(now&&now.updated===e.updated&&!layers.some(l=>l.edits===e.id)){setPlace(n,'gps',g);await saveEntry(e).catch(console.warn);if(!layers.length)render()}
   };
   const date=h('input',{type:'datetime-local',id:'f-date',value:e.date,onchange:ev=>{if(ev.target.value)setDate(ev.target.value.slice(0,16));else ev.target.value=e.date}});
   const text=h('textarea',{id:'f-text',placeholder:'Was ist passiert?','aria-label':'Text',value:'',oninput:ev=>{e.text=ev.target.value;grow(text);touch()}});text.value=e.text;
@@ -634,13 +635,13 @@ function openEdit(old){
       hint,mediaBox,h('label',{for:'f-place'},'Ort'),h('div',{class:'withmic'},place,pMic.btn,h('button',{class:'ic plain',style:'flex:none','aria-label':'Aktuellen Standort eintragen',onclick:()=>here(true)},ic('pin'))),pMic.box,from,places,h('label',{for:'f-tags'},'Schlagwörter, mit Komma getrennt'),tags));
   const flush=()=>{if(timer)save()};
   document.addEventListener('visibilitychange',flush);addEventListener('pagehide',flush);
-  openLayer(el,{root:!old,close:async()=>{endDict();open=false;
+  openLayer(el,{root:!old,edits:e.id,close:async()=>{endDict();open=false;
     document.removeEventListener('visibilitychange',flush);removeEventListener('pagehide',flush);prefs.set('draft',null);
     if(gone)return;e.tags=e.tags.filter(Boolean);
-    const dirty=!!timer;if(dirty)save().then(after);
+    const last=timer?save().then(after):saving;
     if(rec)await rec.stop();await chain;
     if(!filled()&&entries.some(x=>x.id===e.id))await dropEntry(e).catch(problem);
-    after();
+    await last;after();settle();
   }});
   function after(){const top=layers.at(-1);if(top&&top.show&&!top.el.contains(document.activeElement))top.show();render()}
   drawMedia();grow(text);showFrom();drawPlaces();if(!old){text.focus();if(prefs.get('ort')!==false)here(false)}
@@ -675,6 +676,28 @@ async function unzip(file){
   return out;
 }
 const PART=1e9;
+/* Speicherort: „fragen“ öffnet das Auswahlfenster des Geräts, in dem auch Cloud-Ordner auftauchen können. */
+const canAsk=()=>!!window.showSaveFilePicker;
+const askPlace=()=>canAsk()&&prefs.get('ziel')!=='downloads';
+async function saveTo([name,blob],onStart){
+  let f;
+  try{f=await showSaveFilePicker({id:'tagebuch-sicherung',suggestedName:name,types:[{description:'ZIP-Datei',accept:{'application/zip':['.zip']}}]})}
+  catch(x){if(x.name==='AbortError')return'weg';console.warn(x);return'fehler'}
+  onStart();
+  try{const w=await f.createWritable();await w.write(blob);await w.close();
+    const got=await f.getFile();return got.size===blob.size?'ok':'fehler'}
+  catch(x){console.warn(x);return'fehler'}
+}
+/* Erinnerung: alle so viele Tage, 0 heißt aus */
+const remindDays=()=>{const n=prefs.get('erinnern');return n==null?7:n};
+function reminder(){
+  const n=unsaved(),days=remindDays();if(!days||!entries.length||(!n&&!chapUnsaved()))return null;
+  const last=prefs.get('backup'),since=Math.floor((Date.now()-(last||Math.min(...entries.map(e=>e.created))))/864e5);if(since<days)return null;
+  const text=!last?'Dein Tagebuch wurde noch nie gesichert. Geht das Gerät verloren, sind alle Einträge weg.'
+    :'Deine letzte Sicherung ist '+cnt(since,'Tag','Tage')+' alt. '+(!n?'Seitdem hast du Kapitel geändert.':n===1?'Seitdem ist ein Eintrag neu oder geändert.':'Seitdem sind '+n+' Einträge neu oder geändert.');
+  return h('div',{class:'note'},h('p',{},text),
+    h('button',{class:'primary',onclick:()=>go('safe')},'Zur Sicherung'));
+}
 let busy=false;
 async function backup(){
   if(busy)return;busy=true;const began=Date.now();
@@ -695,12 +718,28 @@ async function backup(){
     }
     toast('');
     const dl=([n,b])=>{const u=URL.createObjectURL(b),a=h('a',{href:u,download:n});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e5)};
-    if(out.length===1){dl(out[0]);
-      if(await ask('Ist die Datei angekommen?','„'+out[0][0]+'“ ('+size(out[0][1].size)+') sollte jetzt im Ordner „Downloads“ liegen. Kopiere sie am besten gleich auf deinen PC oder in deine Cloud.','Ja, ist da'))prefs.set('backup',began);
-    }else{
-      const saved=new Set(),d=h('dialog',{},h('h2',{},'Sicherung in '+out.length+' Teilen'),h('p',{},'Speichere bitte alle Teile. Zum Einspielen wählst du sie später zusammen aus.'),
-        out.map((o,i)=>h('button',{class:'primary wide',onclick:ev=>{dl(o);saved.add(i);ev.target.className='plain wide';ev.target.textContent='Teil '+(i+1)+' gespeichert'}},'Teil '+(i+1)+' speichern ('+size(o[1].size)+')')),
-        h('div',{class:'btns'},h('button',{class:'plain',onclick:()=>d.close()},'Fertig')));
+    const arrived=o=>ask('Ist die Datei angekommen?','„'+o[0]+'“ ('+size(o[1].size)+') sollte jetzt im Ordner „Downloads“ liegen. Kopiere sie am besten gleich auf deinen PC oder in deine Cloud.','Ja, ist da');
+    if(out.length===1&&!askPlace()){dl(out[0]);if(await arrived(out[0]))prefs.set('backup',began)}
+    else{
+      /* Das Auswahlfenster darf nur direkt nach einem Tipp aufgehen, deshalb wird erst gepackt und dann gefragt. */
+      const many=out.length>1,saved=new Set(),note=h('p',{class:'soft',role:'status'}),end=h('button',{class:'plain',onclick:()=>d.close()},'Abbrechen');
+      const ok=i=>{saved.add(i);end.textContent='Fertig';btns[i].className='plain wide';btns[i].textContent=many?'Teil '+(i+1)+' gespeichert':'Noch einmal speichern'};
+      const put=async i=>{
+        const o=out[i];note.textContent='';
+        if(!askPlace()){dl(o);ok(i);return}
+        btns.forEach(b=>b.disabled=true);
+        const r=await saveTo(o,()=>note.textContent='Wird gespeichert. Bitte lass die App so lange offen.');
+        btns.forEach(b=>b.disabled=false);
+        if(r==='ok'){ok(i);note.textContent=many&&saved.size<out.length?'Gespeichert. Es fehlen noch '+(out.length-saved.size)+' von '+out.length+' Teilen.':'Gespeichert und geprüft. Liegt die Datei in einer Cloud, kann das Hochladen noch etwas dauern.'}
+        else if(r==='weg')note.textContent='Nichts gespeichert. Du kannst es noch einmal versuchen.';
+        else{note.textContent='An diesem Ort konnte ich die Datei nicht sicher speichern. Lösche sie dort, falls eine unvollständige Datei entstanden ist, und wähle einen anderen Ort oder „Downloads“.';}
+      };
+      const btns=out.map((o,i)=>h('button',{class:'primary wide',onclick:()=>put(i)},many?'Teil '+(i+1)+' speichern ('+size(o[1].size)+')':'Speicherort wählen'));
+      const d=h('dialog',{},h('h2',{},many?'Sicherung in '+out.length+' Teilen':'Sicherung ist fertig'),
+        h('p',{},many?'Speichere bitte alle Teile. Zum Einspielen wählst du sie später zusammen aus.':'„'+out[0][0]+'“, '+size(out[0][1].size)+'. Wähle jetzt, wohin sie soll.'),btns,note,
+        askPlace()?h('button',{class:'plain wide',onclick:async()=>{out.forEach((o,i)=>{if(!saved.has(i))setTimeout(()=>dl(o),i*900)});
+          if(!many){d.close();if(await arrived(out[0]))prefs.set('backup',began);render()}else{out.forEach((o,i)=>ok(i));note.textContent='Die Teile landen im Ordner „Downloads“. Sieh bitte nach, ob alle angekommen sind.'}}},many?'Alle in „Downloads“ speichern':'Lieber in „Downloads“'):null,
+        h('div',{class:'btns'},end));
       document.body.append(d);d.showModal();await new Promise(r=>d.onclose=r);d.remove();if(saved.size===out.length)prefs.set('backup',began);
     }
   }catch(x){toast('');await problem(x)}
@@ -952,6 +991,13 @@ const makePdf=(c,es)=>making(async()=>{
 });
 let install=null;
 addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();install=ev;if(tab==='safe')render()});
+function remindBox(){
+  const on=remindDays()>0,num=h('input',{type:'number',id:'r-days',min:'1',max:'365',inputmode:'numeric',value:String(remindDays()||prefs.get('erinnernAlt')||7),'aria-label':'Tage bis zur Erinnerung',disabled:!on,
+    onchange:()=>{const n=Math.min(365,Math.max(1,Math.round(+num.value)||7));num.value=n;prefs.set('erinnern',n)}});
+  const box=h('input',{type:'checkbox',checked:on,onchange:()=>{num.disabled=!box.checked;const n=Math.min(365,Math.max(1,Math.round(+num.value)||7));if(!box.checked)prefs.set('erinnernAlt',n);prefs.set('erinnern',box.checked?n:0)}});
+  return h('fieldset',{class:'opts'},h('legend',{},'Erinnerung'),h('label',{class:'check'},box,h('span',{},'An die Sicherung erinnern',h('small',{},'Der Hinweis steht oben im Tagebuch, wenn es etwas zu sichern gibt.'))),
+    h('div',{class:'every'},'Alle',num,'Tage'));
+}
 function viewSafe(){
   const last=prefs.get('backup'),n=unsaved(),use=h('p',{class:'soft'});
   navigator.storage?.estimate?.().then(s=>use.textContent=size(s.usage||0)+' belegt, etwa '+size(Math.max(0,(s.quota||0)-(s.usage||0)))+' frei.').catch(()=>{});
@@ -962,6 +1008,11 @@ function viewSafe(){
     h('h2',{},'Einspielen oder auf das Tablet übertragen'),
     h('p',{class:'soft'},'Wähle eine Sicherungsdatei aus. Vorhandene Einträge bleiben erhalten, bei doppelten gilt die neuere Fassung.'),
     h('button',{class:'plain wide',onclick:()=>{const f=h('input',{type:'file',hidden:true,multiple:true,accept:'.zip,application/zip,application/octet-stream',onchange:()=>{const l=[...f.files];f.remove();if(l.length)restore(l)}});document.body.append(f);f.click()}},'Sicherung einspielen'),
+    h('h2',{},'Einstellungen'),
+    canAsk()?h('fieldset',{class:'opts'},h('legend',{},'Wohin mit der Sicherung?'),
+      [['fragen','Jedes Mal fragen','Du wählst den Ort selbst, zum Beispiel OneDrive, falls er in der Auswahl erscheint.'],['downloads','Immer in „Downloads“','Ohne Nachfrage in den Ordner des Geräts.']].map(([v,t,sub])=>
+        h('label',{class:'check'},h('input',{type:'radio',name:'ziel',checked:(prefs.get('ziel')==='downloads')===(v==='downloads'),onchange:()=>prefs.set('ziel',v)}),h('span',{},t,h('small',{},sub))))):null,
+    remindBox(),
     h('h2',{},'Ort'),h('button',{class:'chip','aria-pressed':String(prefs.get('ort')!==false),onclick:()=>{prefs.set('ort',prefs.get('ort')===false);render()}},prefs.get('ort')===false?'Standort-Vorschlag ist aus':'Standort-Vorschlag ist an'),
     h('p',{class:'soft',style:'margin-top:8px'},'Neue Einträge bekommen den Namen deines aktuellen Orts. Er wird auf dem Gerät ermittelt. Die genauen Koordinaten stehen im Eintrag und in der Sicherung.'),
     h('h2',{},'Speicherplatz'),use,
