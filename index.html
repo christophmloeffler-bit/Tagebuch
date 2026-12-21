@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' https:">
 <title>Tagebuch</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -172,7 +172,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.10';
+const VERSION='1.11';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -342,7 +342,7 @@ function openHelp(){
     ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
     ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einer Reise. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben.'],
     ['Privat','Neue Einträge sind zunächst privat und kommen in keine Präsentation, kein PDF und keine Webseite. Nimm das Häkchen unter dem Textfeld weg, wenn du einen Eintrag zeigen möchtest, oder gib ihn später im Kapitel frei.'],
-    ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und bewahre die Datei auf deinem PC oder in deiner Cloud auf. Weiter unten stellst du ein, ob du den Speicherort jedes Mal wählst und nach wie vielen Tagen dich das Tagebuch erinnert. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
+    ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und bewahre die Datei auf deinem PC oder in deiner Cloud auf. Mit OneDrive verbunden, sichert sich das Tagebuch auf Wunsch von selbst, und ein zweites Gerät spielt die Sicherung von dort ein. Weiter unten stellst du außerdem ein, ob du den Speicherort jedes Mal wählst und nach wie vielen Tagen dich das Tagebuch erinnert. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
     ['Tablet oder neues Handy','Öffne dort das Tagebuch und wähle unter „Sicherung“ den Punkt „Sicherung einspielen“.']
   ].filter(Boolean);
   openLayer(h('section',{class:'layer'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back'))),
@@ -352,7 +352,7 @@ function viewBook(){
   if(!entries.length)return[headBook(),h('div',{class:'empty'},h('h2',{},'Was war heute?'),
     h('p',{class:'soft'},'Ein Satz oder ein Foto genügt. Datum und Uhrzeit trägt die App selbst ein.'),
     h('button',{class:'primary',onclick:()=>openEdit()},'Ersten Eintrag schreiben'))];
-  const out=[headBook()],r=reminder();if(r)out.push(r);
+  const out=[headBook()],o=odNote(),r=reminder();if(o)out.push(o);if(r)out.push(r);
   out.push(...list(entries.slice(0,limit),[]));
   if(entries.length>limit){const s=h('div',{},'…');out.push(s);setTimeout(()=>more.observe(s))}
   return out;
@@ -643,7 +643,7 @@ function openEdit(old){
     if(!filled()&&entries.some(x=>x.id===e.id))await dropEntry(e).catch(problem);
     await last;after();settle();
   }});
-  function after(){const top=layers.at(-1);if(top&&top.show&&!top.el.contains(document.activeElement))top.show();render()}
+  function after(){const top=layers.at(-1);if(top&&top.show&&!top.el.contains(document.activeElement))top.show();render();odSoon()}
   drawMedia();grow(text);showFrom();drawPlaces();if(!old){text.focus();if(prefs.get('ort')!==false)here(false)}
 }
 /* ---------- Sicherung: gewöhnliche ZIP-Datei ---------- */
@@ -746,30 +746,204 @@ async function backup(){
   busy=false;render();
 }
 const extOf=m=>{const x=(m.name.split('.').pop()||'').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,5);return m.type==='image/jpeg'?'jpg':x&&m.name.includes('.')?x:'bin'};
+async function importData(data,name,getRec,n){
+  if(!data||data.app!=='tagebuch'||!Array.isArray(data.entries))throw userErr('„'+name+'“ ist keine Tagebuch-Sicherung.');
+  if(data.format>1)throw userErr('Diese Sicherung stammt aus einer neueren Version der App. Bitte aktualisiere zuerst die App.');
+  for(const c of data.chapters||[]){const old=chapters.find(x=>x.id===c.id);if(!old||old.updated<c.updated)await saveChap(c,true)}
+  let i=0;
+  for(const e of data.entries){
+    toast(`Eintrag ${++i} von ${data.entries.length} wird eingespielt`,true);
+    const old=entries.find(x=>x.id===e.id);if(old&&old.updated>=e.updated){n.same++;continue}
+    const recs=[];
+    for(const m of e.media){
+      /* Was schon auf dem Gerät liegt, muss nicht noch einmal geladen werden */
+      if(old&&old.media.some(x=>x.id===m.id)&&await getMedia(m.id))continue;
+      const r=await getRec(m);if(r)recs.push({id:m.id,...r});
+    }
+    await tx('readwrite',(es,ms)=>{if(old)old.media.filter(m=>!e.media.some(x=>x.id===m.id)).forEach(m=>ms.delete(m.id));recs.forEach(r=>ms.put(r));es.put(e)});
+    old?n.upd++:n.neu++;remember(e);
+  }
+}
+const importDone=n=>ask('Sicherung eingespielt',[cnt(n.neu,'Eintrag','Einträge')+' neu',n.upd&&n.upd+' aktualisiert',n.same&&n.same+' schon vorhanden'].filter(Boolean).join(', ')+'.');
 async function restore(files){
-  if(busy)return;busy=true;let neu=0,upd=0,same=0;
+  if(busy)return;busy=true;const n={neu:0,upd:0,same:0};
   try{
     for(const f of files){
       toast('Sicherung wird gelesen',true);
       const z=await unzip(f),j=z.get('tagebuch.json');if(!j)throw userErr('„'+f.name+'“ ist keine Tagebuch-Sicherung.');
-      const data=JSON.parse(await j.blob.text());if(data.app!=='tagebuch'||!Array.isArray(data.entries))throw userErr('„'+f.name+'“ ist keine Tagebuch-Sicherung.');
-      if(data.format>1)throw userErr('Diese Sicherung stammt aus einer neueren Version der App. Bitte aktualisiere zuerst die App.');
-      for(const c of data.chapters||[]){const old=chapters.find(x=>x.id===c.id);if(!old||old.updated<c.updated)await saveChap(c,true)}
-      let i=0;
-      for(const e of data.entries){
-        toast(`Eintrag ${++i} von ${data.entries.length} wird eingespielt`,true);
-        const old=entries.find(x=>x.id===e.id);if(old&&old.updated>=e.updated){same++;continue}
-        const recs=[];
-        for(const m of e.media){const b=z.get('medien/'+m.id+'.'+extOf(m)),t=z.get('vorschau/'+m.id+'.jpg');if(!b)continue;
-          if(await crc(b.blob)!==b.sum)throw userErr('Die Datei „'+f.name+'“ ist beschädigt. Bis dahin eingespielte Einträge bleiben erhalten.');
-          recs.push({id:m.id,blob:new Blob([b.blob],{type:m.type}),thumb:t?new Blob([t.blob],{type:'image/jpeg'}):null})}
-        await tx('readwrite',(es,ms)=>{if(old)old.media.filter(m=>!e.media.some(x=>x.id===m.id)).forEach(m=>ms.delete(m.id));recs.forEach(r=>ms.put(r));es.put(e)});
-        old?upd++:neu++;remember(e);
-      }
+      await importData(JSON.parse(await j.blob.text()),f.name,async m=>{
+        const b=z.get('medien/'+m.id+'.'+extOf(m)),t=z.get('vorschau/'+m.id+'.jpg');if(!b)return null;
+        if(await crc(b.blob)!==b.sum)throw userErr('Die Datei „'+f.name+'“ ist beschädigt. Bis dahin eingespielte Einträge bleiben erhalten.');
+        return{blob:new Blob([b.blob],{type:m.type}),thumb:t?new Blob([t.blob],{type:'image/jpeg'}):null};
+      },n);
     }
-    toast('');await ask('Sicherung eingespielt',[cnt(neu,'Eintrag','Einträge')+' neu',upd&&upd+' aktualisiert',same&&same+' schon vorhanden'].filter(Boolean).join(', ')+'.');
+    toast('');await importDone(n);
   }catch(x){toast('');await problem(x)}
   busy=false;render();
+}
+/* ---------- OneDrive: jedes Gerät sichert in einen eigenen Ordner unter „Apps/Tagebuch“ ---------- */
+const OD={login:'https://login.microsoftonline.com/consumers/oauth2/v2.0/',graph:'https://graph.microsoft.com/v1.0/me/drive/special/approot',
+  scope:'Files.ReadWrite.AppFolder offline_access openid profile',cfg:null};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const odRedirect=()=>location.origin+location.pathname.replace(/index\.html$/,'');
+async function odConfig(){if(!OD.cfg){try{const r=await fetch('onedrive.json',{cache:'no-cache'});OD.cfg=r.ok?await r.json():{}}catch{OD.cfg={}}}return OD.cfg}
+const odId=()=>OD.cfg&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test((OD.cfg.clientId||'').trim())?OD.cfg.clientId.trim():'';
+const odOn=()=>!!(odId()&&prefs.get('odTok'));
+const b64u=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const odPath=p=>':/'+p.split('/').map(encodeURIComponent).join('/')+':';
+let odNeedsLogin=false,odBusy=false;
+async function odLogin(){
+  const v=b64u(crypto.getRandomValues(new Uint8Array(32))),st=b64u(crypto.getRandomValues(new Uint8Array(16)));
+  const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))),acc=prefs.get('odAcc');
+  prefs.set('odPkce',{v,st});
+  location.assign(OD.login+'authorize?'+new URLSearchParams({client_id:odId(),response_type:'code',response_mode:'query',redirect_uri:odRedirect(),scope:OD.scope,state:st,code_challenge:ch,code_challenge_method:'S256',...(acc&&acc.user?{login_hint:acc.user}:{prompt:'select_account'})}));
+}
+async function odGrant(body){
+  let r;try{r=await fetch(OD.login+'token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:odId(),scope:OD.scope,...body})})}
+  catch{throw userErr('Keine Verbindung zu Microsoft. Bitte prüfe das Internet.')}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Object.assign(new Error(j.error_description||j.error||'Fehler '+r.status),{od:j.error});
+  const acc=prefs.get('odAcc')||{};
+  if(j.id_token)try{const t=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(j.id_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));acc.user=t.preferred_username||t.email||acc.user||'';acc.name=t.name||acc.name||''}catch{}
+  prefs.set('odAcc',acc);
+  prefs.set('odTok',{a:j.access_token,r:j.refresh_token||prefs.get('odTok')?.r||null,exp:Date.now()+((j.expires_in||3600)-120)*1000});
+}
+const odLoginErr=()=>Object.assign(userErr('Microsoft möchte, dass du die Anmeldung bei OneDrive kurz bestätigst.'),{login:true});
+async function odAccess(){
+  const t=prefs.get('odTok');if(!t)throw odLoginErr();
+  if(t.a&&t.exp>Date.now())return t.a;
+  if(!t.r)throw odLoginErr();
+  try{await odGrant({grant_type:'refresh_token',refresh_token:t.r})}
+  catch(x){if(x.od){prefs.set('odTok',{...t,a:null,r:null,exp:0});throw odLoginErr()}throw x}
+  return prefs.get('odTok').a;
+}
+async function odFetch(url,o={},tries=4){
+  for(let i=0;;i++){
+    const tok=o.noAuth?null:await odAccess();let r;
+    try{r=await fetch(url.startsWith('https:')?url:OD.graph+url,{...o,headers:{...(tok?{Authorization:'Bearer '+tok}:{}),...(o.headers||{})}})}
+    catch{if(i>=tries)throw userErr('Die Verbindung zu OneDrive ist abgebrochen. Beim nächsten Mal geht es an derselben Stelle weiter.');await sleep(1500*2**i);continue}
+    if(r.status===401&&!o.noAuth&&i<1){const t=prefs.get('odTok');prefs.set('odTok',{...t,exp:0});continue}
+    if((r.status===429||r.status>=500)&&i<tries){await sleep(Math.max((+r.headers.get('Retry-After')||0)*1000,1500*2**i));continue}
+    return r;
+  }
+}
+const odErr=async r=>{const j=await r.json().catch(()=>({}));return userErr(r.status===507||j.error?.code==='quotaLimitReached'?'Dein OneDrive ist voll.':'OneDrive meldet einen Fehler ('+r.status+(j.error?.code?', '+j.error.code:'')+').')};
+async function odPut(path,blob){
+  if(blob.size<=4e6){const r=await odFetch(odPath(path)+'/content',{method:'PUT',headers:{'Content-Type':blob.type||'application/octet-stream'},body:blob});if(!r.ok)throw await odErr(r);return}
+  const r=await odFetch(odPath(path)+'/createUploadSession',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:{'@microsoft.graph.conflictBehavior':'replace'}})});
+  if(!r.ok)throw await odErr(r);
+  const url=(await r.json()).uploadUrl,C=327680*16;
+  for(let o=0;o<blob.size;o+=C){const part=blob.slice(o,o+C);
+    const x=await odFetch(url,{noAuth:true,method:'PUT',headers:{'Content-Range':`bytes ${o}-${o+part.size-1}/${blob.size}`},body:part});if(!x.ok)throw await odErr(x)}
+}
+async function odGet(path){
+  const r=await odFetch(odPath(path));if(r.status===404)return null;if(!r.ok)throw await odErr(r);
+  const u=(await r.json())['@microsoft.graph.downloadUrl'];if(!u)return null;
+  const d=await odFetch(u,{noAuth:true});if(!d.ok)throw await odErr(d);return d.blob();
+}
+async function odDel(path){const r=await odFetch(odPath(path),{method:'DELETE'});if(!r.ok&&r.status!==404)throw await odErr(r)}
+async function sha(t){return b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))}
+const odDirName=n=>(n.normalize('NFC').replace(/[^\p{L}\p{N} _-]+/gu,'').replace(/\s+/g,' ').trim().slice(0,40)||'Gerät')+' '+Math.random().toString(36).slice(2,6);
+async function odBackup(manual){
+  if(odBusy||busy||!odOn())return;
+  if(!manual){
+    if(prefs.get('odAuto')===false||odNeedsLogin)return;
+    const c=navigator.connection;if(prefs.get('odWlan')!==false&&c&&c.type&&!['wifi','ethernet','unknown','none'].includes(c.type))return;
+  }
+  if(!entries.length&&!chapters.length){if(manual)toast('Es gibt noch nichts zu sichern.');return}
+  odBusy=true;const began=Date.now();let changed=false;
+  try{
+    let dir=prefs.get('odDir');if(!dir){dir=odDirName(prefs.get('odName')||'Handy');prefs.set('odDir',dir)}
+    const done=prefs.get('odDone')||{},want=new Map();
+    for(const e of entries)for(const m of e.media)want.set(m.id,m);
+    const todo=[...want.values()].filter(m=>!done[m.id]),gone=Object.keys(done).filter(id=>!want.has(id));
+    const body={chapters,entries},sig=await sha(JSON.stringify(body));
+    if(!todo.length&&!gone.length&&sig===prefs.get('odSig')){prefs.set('backup',began);prefs.set('odLast',began);if(manual)toast('Alles ist schon in OneDrive.');return}
+    changed=true;let i=0;
+    for(const m of todo){
+      toast(`OneDrive: Datei ${++i} von ${todo.length} wird gesichert`,true);
+      const r=await getMedia(m.id);if(!r)continue;
+      const f=dir+'/medien/'+m.id+'.'+extOf(m);await odPut(f,r.blob);
+      if(r.thumb)await odPut(dir+'/vorschau/'+m.id+'.jpg',r.thumb);
+      done[m.id]=f;prefs.set('odDone',done);
+    }
+    toast(manual?'OneDrive: Einträge werden gesichert':'',manual);
+    await odPut(dir+'/tagebuch.json',new Blob([JSON.stringify({app:'tagebuch',format:1,created:new Date().toISOString(),device:dir,...body})],{type:'application/json'}));
+    /* Gelöschtes erst danach entfernen, damit die Sicherung in OneDrive immer vollständig ist */
+    for(const id of gone){await odDel(done[id]);await odDel(dir+'/vorschau/'+id+'.jpg');delete done[id];prefs.set('odDone',done)}
+    prefs.set('odSig',sig);prefs.set('odLast',began);prefs.set('backup',began);prefs.set('odErr',null);
+    toast(manual||todo.length?'In OneDrive gesichert':'');
+  }catch(x){
+    console.warn(x);toast('');
+    if(x.login){odNeedsLogin=true;if(manual)odLogin()}
+    else{prefs.set('odErr',x.user||'Die Sicherung nach OneDrive hat nicht geklappt.');if(manual)await problem(x);else if(changed)toast('OneDrive-Sicherung hat nicht geklappt. Mehr unter „Sicherung“.')}
+  }finally{odBusy=false;render()}
+}
+let odT=0,odS=0;
+const odAuto=()=>{if(Date.now()-odT<3e5)return;odT=Date.now();setTimeout(()=>odBackup(false),1500)};
+const odSoon=()=>{clearTimeout(odS);odS=setTimeout(()=>{odT=Date.now();odBackup(false)},15000)};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)odAuto()});
+async function odReturn(){
+  const q=new URLSearchParams(location.search);if(!q.has('code')&&!q.has('error'))return false;
+  history.replaceState(null,'',odRedirect());
+  const p=prefs.get('odPkce');prefs.set('odPkce',null);
+  if(q.has('error')){if(q.get('error')!=='access_denied')ask('Anmeldung nicht möglich','Microsoft meldet: '+(q.get('error_description')||q.get('error')));return false}
+  if(!p||p.st!==q.get('state')){toast('Die Anmeldung war ungültig. Bitte versuche es noch einmal.');return false}
+  try{toast('Verbindung zu OneDrive wird hergestellt',true);await odGrant({grant_type:'authorization_code',code:q.get('code'),redirect_uri:odRedirect(),code_verifier:p.v});toast('');odNeedsLogin=false;return true}
+  catch(x){toast('');problem(userErr('Die Anmeldung bei OneDrive hat nicht geklappt. ('+(x.user||x.message)+')'));return false}
+}
+async function odRestore(){
+  if(busy||odBusy)return;busy=true;const n={neu:0,upd:0,same:0};
+  try{
+    toast('OneDrive wird gelesen',true);
+    const r=await odFetch('/children?$select=name,folder,lastModifiedDateTime&$top=200');
+    const list=r.status===404?[]:r.ok?(await r.json()).value.filter(x=>x.folder):(()=>{throw 0})();
+    toast('');
+    if(!list.length){await ask('Noch nichts in OneDrive','In diesem OneDrive gibt es noch keine Sicherung des Tagebuchs.');return}
+    list.sort((a,b)=>a.lastModifiedDateTime<b.lastModifiedDateTime?1:-1);
+    const dir=await choose('Welche Sicherung?','Jedes Gerät sichert in einen eigenen Ordner. Vorhandene Einträge bleiben erhalten, bei doppelten gilt die neuere Fassung.',
+      [...list.map(x=>[x.name+(x.name===prefs.get('odDir')?' (dieses Gerät)':'')+', '+new Date(x.lastModifiedDateTime).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'}),x.name,'plain wide']),['Abbrechen','']]);
+    if(!dir)return;
+    toast('Sicherung wird gelesen',true);
+    const j=await odGet(dir+'/tagebuch.json');if(!j)throw userErr('In diesem Ordner liegt keine vollständige Sicherung.');
+    let k=0;
+    await importData(JSON.parse(await j.text()),dir,async m=>{
+      toast(`Datei ${++k} wird aus OneDrive geladen`,true);
+      const b=await odGet(dir+'/medien/'+m.id+'.'+extOf(m));if(!b)return null;
+      const t=await odGet(dir+'/vorschau/'+m.id+'.jpg');
+      return{blob:new Blob([b],{type:m.type}),thumb:t?new Blob([t],{type:'image/jpeg'}):null};
+    },n);
+    toast('');await importDone(n);
+  }catch(x){toast('');if(x&&x.login){odNeedsLogin=true;render();odLogin()}else await problem(x||userErr('OneDrive ist gerade nicht erreichbar.'))}
+  finally{busy=false;render()}
+}
+function odNote(){
+  if(!odOn()||!odNeedsLogin||prefs.get('odAuto')===false)return null;
+  return h('div',{class:'note'},h('p',{},'Die Sicherung nach OneDrive wartet. Microsoft möchte, dass du die Anmeldung kurz bestätigst.'),h('button',{class:'primary',onclick:odLogin},'Bestätigen'));
+}
+function odBox(){
+  const out=[h('h2',{},'OneDrive')];
+  if(!odId())return[...out,h('p',{class:'soft'},'Noch nicht eingerichtet. Dafür muss in der Datei onedrive.json auf GitHub die Anwendungs-ID von Microsoft stehen.')];
+  const time=t=>new Date(t).toLocaleString('de-DE',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+' Uhr';
+  if(!prefs.get('odTok')){
+    const name=h('input',{id:'od-name',value:prefs.get('odName')||'Handy',autocomplete:'off',maxlength:'40',oninput:ev=>prefs.set('odName',ev.target.value)});
+    const auto=h('input',{type:'checkbox',checked:prefs.get('odAuto')!==false,onchange:ev=>prefs.set('odAuto',ev.target.checked)});
+    return[...out,h('p',{class:'soft'},'Das Tagebuch sichert dann selbst in dein OneDrive, in den Ordner „Apps/Tagebuch“. Auf deine übrigen Dateien und Fotos hat es keinen Zugriff.'),
+      h('label',{for:'od-name'},'Name dieses Geräts'),name,
+      h('label',{class:'check'},auto,h('span',{},'Dieses Gerät automatisch sichern',h('small',{},'Auf einem Zweitgerät, das nur einspielt, nimmst du das Häkchen weg.'))),
+      h('button',{class:'primary wide',style:'margin-top:12px',onclick:odLogin},'Mit OneDrive verbinden')];
+  }
+  const acc=prefs.get('odAcc')||{},last=prefs.get('odLast'),err=prefs.get('odErr'),on=prefs.get('odAuto')!==false;
+  const wlan=h('input',{type:'checkbox',checked:prefs.get('odWlan')!==false,disabled:!on,onchange:ev=>prefs.set('odWlan',ev.target.checked)});
+  return[...out,h('p',{},'Verbunden'+(acc.user?' mit '+acc.user:'')+'.'+(prefs.get('odDir')?' Dieses Gerät sichert in „Apps/Tagebuch/'+prefs.get('odDir')+'“.':'')),
+    odNeedsLogin?h('div',{class:'note'},h('p',{},'Microsoft möchte, dass du die Anmeldung kurz bestätigst.'),h('button',{class:'primary',onclick:odLogin},'Bestätigen')):null,
+    h('p',{class:'soft',role:'status'},odBusy?'Sicherung läuft …':err?'Letzter Versuch: '+err:last?'Zuletzt gesichert: '+time(last)+'.':'Noch nicht gesichert.'),
+    h('label',{class:'check'},h('input',{type:'checkbox',checked:on,onchange:ev=>{prefs.set('odAuto',ev.target.checked);render();if(ev.target.checked){odT=0;odAuto()}}}),h('span',{},'Automatisch sichern',h('small',{},'Wenn du die App öffnest oder einen Eintrag schließt und sich etwas geändert hat. Nur solange die App offen ist.'))),
+    h('label',{class:'check'},wlan,h('span',{},'Nur im WLAN',h('small',{},'Schont dein Datenvolumen, gilt nicht beim Sichern von Hand.'))),
+    h('div',{style:'display:grid;gap:10px;margin-top:14px'},h('button',{class:'plain wide',style:'margin:0',disabled:odBusy,onclick:()=>odBackup(true)},'Jetzt nach OneDrive sichern'),h('button',{class:'plain wide',style:'margin:0',onclick:odRestore},'Aus OneDrive einspielen')),
+    h('button',{class:'danger',style:'padding-left:0',onclick:async()=>{
+      if(!await ask('OneDrive trennen?','Die Sicherungen bleiben in deinem OneDrive erhalten. Verbindest du dich später neu, legt das Tagebuch einen neuen Ordner an und lädt alles noch einmal hoch.','Trennen',true))return;
+      ['odTok','odAcc','odDir','odDone','odSig','odLast','odErr'].forEach(k=>prefs.set(k,null));odNeedsLogin=false;render()}},'Trennen')].filter(Boolean);
 }
 /* ---------- Kapitel ---------- */
 const inRange=c=>entries.filter(e=>{const d=e.date.slice(0,10);return d>=c.from&&d<=c.to}).reverse();
@@ -1005,19 +1179,20 @@ function viewSafe(){
     h('p',{},!entries.length?'Es gibt noch nichts zu sichern.':!last?'Dein Tagebuch wurde noch nie gesichert.':'Letzte Sicherung: '+new Date(last).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})+'. '+(n?(n===1?'Seitdem ist ein Eintrag':'Seitdem sind '+n+' Einträge')+' neu oder geändert.':chapUnsaved()?'Seitdem hast du Kapitel geändert.':'Alles ist gesichert.')),
     h('button',{class:'primary wide',disabled:!entries.length,style:entries.length?null:'opacity:.5',onclick:backup},'Jetzt sichern'),
     h('p',{class:'soft'},'Du bekommst eine ZIP-Datei mit allen Texten, Bildern und Videos. Sie ist nicht verschlüsselt, bewahre sie also so auf, dass nur du sie öffnen kannst.'),
+    ...odBox(),
     h('h2',{},'Einspielen oder auf das Tablet übertragen'),
     h('p',{class:'soft'},'Wähle eine Sicherungsdatei aus. Vorhandene Einträge bleiben erhalten, bei doppelten gilt die neuere Fassung.'),
     h('button',{class:'plain wide',onclick:()=>{const f=h('input',{type:'file',hidden:true,multiple:true,accept:'.zip,application/zip,application/octet-stream',onchange:()=>{const l=[...f.files];f.remove();if(l.length)restore(l)}});document.body.append(f);f.click()}},'Sicherung einspielen'),
     h('h2',{},'Einstellungen'),
     canAsk()?h('fieldset',{class:'opts'},h('legend',{},'Wohin mit der Sicherung?'),
-      [['fragen','Jedes Mal fragen','Du wählst den Ort selbst, zum Beispiel OneDrive, falls er in der Auswahl erscheint.'],['downloads','Immer in „Downloads“','Ohne Nachfrage in den Ordner des Geräts.']].map(([v,t,sub])=>
+      [['fragen','Jedes Mal fragen','Du wählst den Ort selbst. Das Auswahlfenster merkt sich den zuletzt benutzten Ordner.'],['downloads','Immer in „Downloads“','Ohne Nachfrage in den Ordner des Geräts.']].map(([v,t,sub])=>
         h('label',{class:'check'},h('input',{type:'radio',name:'ziel',checked:(prefs.get('ziel')==='downloads')===(v==='downloads'),onchange:()=>prefs.set('ziel',v)}),h('span',{},t,h('small',{},sub))))):null,
     remindBox(),
     h('h2',{},'Ort'),h('button',{class:'chip','aria-pressed':String(prefs.get('ort')!==false),onclick:()=>{prefs.set('ort',prefs.get('ort')===false);render()}},prefs.get('ort')===false?'Standort-Vorschlag ist aus':'Standort-Vorschlag ist an'),
     h('p',{class:'soft',style:'margin-top:8px'},'Neue Einträge bekommen den Namen deines aktuellen Orts. Er wird auf dem Gerät ermittelt. Die genauen Koordinaten stehen im Eintrag und in der Sicherung.'),
     h('h2',{},'Speicherplatz'),use,
     install?h('button',{class:'plain wide',onclick:async()=>{install.prompt();await install.userChoice;install=null;render()}},'App auf den Startbildschirm legen'):null,
-    h('p',{class:'soft'},'Alles liegt nur auf diesem Gerät. Wenn du die App oder ihre Daten löschst, ist auch das Tagebuch weg. Version '+VERSION+'. Ortsnamen: GeoNames, CC BY 4.0.')].filter(Boolean);
+    h('p',{class:'soft'},(odOn()?'Das Tagebuch liegt auf diesem Gerät, eine Sicherung in deinem OneDrive. ':'Alles liegt nur auf diesem Gerät. Wenn du die App oder ihre Daten löschst, ist auch das Tagebuch weg. ')+'Version '+VERSION+'. Ortsnamen: GeoNames, CC BY 4.0.')].filter(Boolean);
 }
 /* ---------- Start ---------- */
 function go(t){tab=t;scrollTo(0,0);render()}
@@ -1028,6 +1203,7 @@ $('#plus').append(ic('plus'));$('#plus').onclick=()=>openEdit();
   try{db=await openDb();entries=await tx('readonly',es=>es.getAll());chapters=await tx('readonly',(e,m,cs)=>cs.getAll());sortAll();sortChaps();toast('')}
   catch(x){console.error(x);$('#plus').hidden=true;$('#main').append(h('h1',{},'Tagebuch'),h('p',{},'Der Speicher dieses Browsers ist hier gesperrt, zum Beispiel im privaten Modus oder in einer Vorschau. Öffne die App bitte in einem normalen Browserfenster.'));return}
   render();
+  odConfig().then(async()=>{if(await odReturn()){go('safe');odT=Date.now();odBackup(false)}else if(odOn())odAuto();render()});
   const d=prefs.get('draft'),e=d&&entries.find(x=>x.id===d);if(e)openEdit(e);
   navigator.storage?.persist?.().catch(()=>{});
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(console.warn);
