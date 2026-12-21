@@ -172,7 +172,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.12';
+const VERSION='1.13';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -593,6 +593,7 @@ function openEdit(old){
     /* gleich nach der Auswahl der Reihe nach einlesen, unabhängig von der Weiterverarbeitung */
     let r=Promise.resolve();const held=files.map(f=>{const x=r.then(()=>hold(f));r=x.catch(()=>{});return x});held.forEach(x=>x.catch(()=>{}));
     chain=chain.then(async()=>{
+    const stuck=[];
     for(let i=0;i<files.length;i++){
       toast(files.length>1?`Wird gespeichert, ${i+1} von ${files.length}`:'Wird gespeichert',true);
       try{
@@ -602,10 +603,18 @@ function openEdit(old){
         prefs.set('draft',layers.some(l=>l.el===el)?e.id:null);drawMedia();
         if(p.taken&&p.taken.slice(0,10)!==e.date.slice(0,10)&&!hint.firstChild)hint.append(h('div',{class:'note'},h('p',{},'Das Foto wurde am '+fmt(p.taken,{day:'numeric',month:'long',year:'numeric'})+' aufgenommen.'),
           h('button',{class:'primary',onclick:()=>setDate(p.taken)},'Dieses Datum übernehmen')));
-      }catch(x){toast('');await problem(x,'„'+(files[i].name||'Datei')+'“ konnte nicht hinzugefügt werden.')}
+      }catch(x){toast('');if(x&&x.name==='NotReadableError')stuck.push(files[i].name||'Datei');else await problem(x,'„'+(files[i].name||'Datei')+'“ konnte nicht hinzugefügt werden.')}
     }
     toast('');
+    /* Die Fotoauswahl von Android gibt manche Fotos nicht lesbar heraus. Über die Dateiauswahl klappt es dann meist. */
+    if(stuck.length&&!gone&&open){
+      const a=await choose(stuck.length===1?'Ein Foto ließ sich nicht öffnen':stuck.length+' Fotos ließen sich nicht öffnen',
+        'Die Fotoauswahl von Android hat '+(stuck.length===1?'dieses Foto':'diese Fotos')+' nicht lesbar herausgegeben. Das ist ein bekannter Fehler von Android und Chrome. Wähle '+(stuck.length===1?'es':'sie')+' bitte noch einmal über die Dateiauswahl aus, dort klappt es in der Regel. Unter „Bilder“ oder im Ordner DCIM/Camera findest du deine Fotos.',
+        [['Abbrechen',''],['Dateiauswahl öffnen','f','primary']]);
+      if(a==='f')viaFiles();
+    }
   });return chain};
+  const viaFiles=()=>choose1({types:[{description:'Bilder und Videos',accept:{'image/*':['.jpg','.jpeg','.png','.webp','.gif','.heic','.heif'],'video/*':['.mp4','.webm','.mov','.3gp']}}],startIn:'pictures'},pick({accept:'image/*,video/*,*/*',multiple:true}))();
   const pick=props=>()=>{const f=h('input',{type:'file',hidden:true,...props,onchange:()=>{add(f.files);f.remove()}});document.body.append(f);f.click()};
   /* „Galerie“ nutzt das normale Feld: Nur für Bilder und Videos öffnet Chrome die Fotoauswahl von Android.
      Bei beliebigen Dateien hängt Chrome dort Kamera und Videokamera an, deshalb ruft „Datei“ die Auswahl direkt auf. */
