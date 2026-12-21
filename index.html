@@ -172,7 +172,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.11';
+const VERSION='1.12';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -227,10 +227,11 @@ function choose(title,text,opts){
     d.addEventListener('close',()=>{d.remove();res(d.returnValue)});document.body.append(d);d.showModal();
   });
 }
-function problem(err){
+function problem(err,what){
   console.error(err);
   if(err&&err.name==='QuotaExceededError')return ask('Kein Platz mehr','Der Speicher des Geräts reicht für diese Datei nicht. Deine bisherigen Einträge sind unverändert.');
-  return ask('Das hat nicht geklappt',(err&&err.user)||'Bitte versuche es noch einmal. Deine bisherigen Einträge sind unverändert.');
+  const tech=err&&!err.user&&(err.name||err.message)?String((err.name||'Fehler')+(err.message?': '+err.message:'')).slice(0,200):'';
+  return ask('Das hat nicht geklappt',((err&&err.user)||(what?what+' Deine bisherigen Einträge sind unverändert.':'Bitte versuche es noch einmal. Deine bisherigen Einträge sind unverändert.'))+(tech?' (Technischer Hinweis: '+tech+')':''));
 }
 const userErr=t=>Object.assign(new Error(t),{user:t});
 /* ---------- Datenbank ---------- */
@@ -466,6 +467,19 @@ function videoThumb(file){
     v.onerror=()=>end(null);v.src=u;
   });
 }
+/* Dateien aus der Galerie sofort ganz einlesen. Android gibt sie sonst nur verzögert heraus, und spätere Zugriffe können scheitern. */
+async function hold(file){
+  if(file.size>3e8)return file;
+  const parts=[],S=8388608;
+  for(let o=0;o<file.size||(!o&&!parts.length);o+=S){
+    for(let t=0;;t++){
+      try{parts.push(await file.slice(o,o+S).arrayBuffer());break}
+      catch(x){if(t>=2){console.warn(x);throw Object.assign(new Error(x.message),{name:x.name,user:'„'+(file.name||'Datei')+'“ konnte nicht gelesen werden. Liegt sie vielleicht nur in der Cloud und nicht auf dem Handy? Öffne sie einmal in der Galerie, warte kurz und versuche es dann noch einmal. (Technischer Hinweis: '+x.name+')'})}await new Promise(r=>setTimeout(r,500*(t+1)))}
+    }
+    if(!file.size)break;
+  }
+  return new File(parts,file.name||'Datei',{type:file.type,lastModified:file.lastModified});
+}
 async function prepare(file){
   if(file.size>1e9)throw userErr('„'+file.name+'“ ist mit '+size(file.size)+' zu groß. Möglich ist höchstens 1 GB pro Datei.');
   const ext=(file.name.split('.').pop()||'').toLowerCase();
@@ -575,17 +589,20 @@ function openEdit(old){
       endDict();e.media=e.media.filter(x=>x!==m);drawMedia();
       try{e.updated=Date.now();const copy=structuredClone(e);await tx('readwrite',(es,ms)=>{ms.delete(m.id);es.put(copy)});remember(copy)}catch(x){problem(x)}
     }},ic('trash'))),mic.box)}))};
-  const add=files=>{files=[...files];if(!files.length)return;chain=chain.then(async()=>{
+  const add=files=>{files=[...files];if(!files.length)return;
+    /* gleich nach der Auswahl der Reihe nach einlesen, unabhängig von der Weiterverarbeitung */
+    let r=Promise.resolve();const held=files.map(f=>{const x=r.then(()=>hold(f));r=x.catch(()=>{});return x});held.forEach(x=>x.catch(()=>{}));
+    chain=chain.then(async()=>{
     for(let i=0;i<files.length;i++){
       toast(files.length>1?`Wird gespeichert, ${i+1} von ${files.length}`:'Wird gespeichert',true);
       try{
-        const p=await prepare(files[i]);if(gone)break;e.media.push(p.meta);
+        const p=await prepare(await held[i]);if(gone)break;e.media.push(p.meta);
         if(p.gps&&(!e.placeBy||e.placeBy==='gps')){const n=await placeName(p.gps).catch(()=>'');if(n&&(!e.placeBy||e.placeBy==='gps'))setPlace(n,'foto',p.gps)}
         try{await saveEntry(e,p.rec)}catch(x){e.media=e.media.filter(m=>m!==p.meta);throw x}
         prefs.set('draft',layers.some(l=>l.el===el)?e.id:null);drawMedia();
         if(p.taken&&p.taken.slice(0,10)!==e.date.slice(0,10)&&!hint.firstChild)hint.append(h('div',{class:'note'},h('p',{},'Das Foto wurde am '+fmt(p.taken,{day:'numeric',month:'long',year:'numeric'})+' aufgenommen.'),
           h('button',{class:'primary',onclick:()=>setDate(p.taken)},'Dieses Datum übernehmen')));
-      }catch(x){toast('');await problem(x)}
+      }catch(x){toast('');await problem(x,'„'+(files[i].name||'Datei')+'“ konnte nicht hinzugefügt werden.')}
     }
     toast('');
   });return chain};
