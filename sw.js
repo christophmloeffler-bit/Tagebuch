@@ -1,5 +1,5 @@
 // Bei jeder neuen Version die Nummer erhöhen.
-const CACHE = 'tagebuch-app-1.13';
+const CACHE = 'tagebuch-app-1.14';
 const FILES = ['./', './index.html', './manifest.json', './orte.txt', './onedrive.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(

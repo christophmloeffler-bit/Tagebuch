@@ -172,7 +172,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.13';
+const VERSION='1.14';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -790,7 +790,7 @@ async function importData(data,name,getRec,n){
     old?n.upd++:n.neu++;remember(e);
   }
 }
-const importDone=n=>ask('Sicherung eingespielt',[cnt(n.neu,'Eintrag','Einträge')+' neu',n.upd&&n.upd+' aktualisiert',n.same&&n.same+' schon vorhanden'].filter(Boolean).join(', ')+'.');
+const importDone=n=>ask('Sicherung eingespielt',[cnt(n.neu,'Eintrag','Einträge')+' neu',n.upd&&n.upd+' aktualisiert',n.same&&n.same+' schon vorhanden'].filter(Boolean).join(', ')+'.'+(n.miss?' '+(n.miss===1?'Eine Datei fehlte':n.miss+' Dateien fehlten')+' in OneDrive.':''));
 async function restore(files){
   if(busy)return;busy=true;const n={neu:0,upd:0,same:0};
   try{
@@ -870,6 +870,25 @@ async function odGet(path){
 async function odDel(path){const r=await odFetch(odPath(path),{method:'DELETE'});if(!r.ok&&r.status!==404)throw await odErr(r)}
 async function sha(t){return b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))}
 const odDirName=n=>(n.normalize('NFC').replace(/[^\p{L}\p{N} _-]+/gu,'').replace(/\s+/g,' ').trim().slice(0,40)||'Gerät')+' '+Math.random().toString(36).slice(2,6);
+/* Liest eine Sicherungsliste nur, wenn sie vollständig und unverändert ist, sonst null */
+async function odParse(blob){
+  if(!blob)return null;
+  try{const d=JSON.parse(await blob.text());if(d.app!=='tagebuch'||!Array.isArray(d.entries))return null;
+    return d.sum&&d.sum!==await sha(JSON.stringify({chapters:d.chapters,entries:d.entries}))?null:d}catch{return null}
+}
+/* Erst die bisherige Fassung als Reserve ablegen, wenn sie in Ordnung ist, dann neu schreiben und zur Kontrolle zurücklesen */
+async function odPutList(dir,blob,sum){
+  const main=dir+'/tagebuch.json',old=await odGet(main),was=await odParse(old);
+  if(was&&was.sum!==sum)await odPut(dir+'/tagebuch-vorher.json',new Blob([old],{type:'application/json'}));
+  for(let i=0;i<2;i++){await odPut(main,blob);const d=await odParse(await odGet(main));if(d&&d.sum===sum)return}
+  throw userErr('Die Liste der Einträge kam in OneDrive nicht vollständig an. Das Tagebuch versucht es beim nächsten Mal erneut.');
+}
+/* Welche Bilder und Dateien liegen wirklich in OneDrive, und wie groß sind sie? */
+async function odMedia(dir){
+  const out=new Map();let u=odPath(dir+'/medien')+'/children?$select=name,size&$top=200';
+  while(u){const r=await odFetch(u);if(r.status===404)break;if(!r.ok)throw await odErr(r);const j=await r.json();j.value.forEach(x=>out.set(x.name,x.size));u=j['@odata.nextLink']}
+  return out;
+}
 async function odBackup(manual){
   if(odBusy||busy||!odOn())return;
   if(!manual){
@@ -882,9 +901,14 @@ async function odBackup(manual){
     let dir=prefs.get('odDir');if(!dir){dir=odDirName(prefs.get('odName')||'Handy');prefs.set('odDir',dir)}
     const done=prefs.get('odDone')||{},want=new Map();
     for(const e of entries)for(const m of e.media)want.set(m.id,m);
+    if(manual&&Object.keys(done).length){
+      toast('OneDrive wird geprüft',true);const there=await odMedia(dir);
+      for(const m of want.values())if(done[m.id]){const r=await getMedia(m.id);if(r&&there.get(m.id+'.'+extOf(m))!==r.blob.size)delete done[m.id]}
+      prefs.set('odDone',done);
+    }
     const todo=[...want.values()].filter(m=>!done[m.id]),gone=Object.keys(done).filter(id=>!want.has(id));
     const body={chapters,entries},sig=await sha(JSON.stringify(body));
-    if(!todo.length&&!gone.length&&sig===prefs.get('odSig')){prefs.set('backup',began);prefs.set('odLast',began);if(manual)toast('Alles ist schon in OneDrive.');return}
+    if(!manual&&!todo.length&&!gone.length&&sig===prefs.get('odSig')){prefs.set('backup',began);prefs.set('odLast',began);return}
     changed=true;let i=0;
     for(const m of todo){
       toast(`OneDrive: Datei ${++i} von ${todo.length} wird gesichert`,true);
@@ -894,11 +918,11 @@ async function odBackup(manual){
       done[m.id]=f;prefs.set('odDone',done);
     }
     toast(manual?'OneDrive: Einträge werden gesichert':'',manual);
-    await odPut(dir+'/tagebuch.json',new Blob([JSON.stringify({app:'tagebuch',format:1,created:new Date().toISOString(),device:dir,...body})],{type:'application/json'}));
+    await odPutList(dir,new Blob([JSON.stringify({app:'tagebuch',format:1,created:new Date().toISOString(),device:dir,sum:sig,...body})],{type:'application/json'}),sig);
     /* Gelöschtes erst danach entfernen, damit die Sicherung in OneDrive immer vollständig ist */
     for(const id of gone){await odDel(done[id]);await odDel(dir+'/vorschau/'+id+'.jpg');delete done[id];prefs.set('odDone',done)}
     prefs.set('odSig',sig);prefs.set('odLast',began);prefs.set('backup',began);prefs.set('odErr',null);
-    toast(manual||todo.length?'In OneDrive gesichert':'');
+    toast(manual?'In OneDrive gesichert und geprüft':todo.length?'In OneDrive gesichert':'');
   }catch(x){
     console.warn(x);toast('');
     if(x.login){odNeedsLogin=true;if(manual)odLogin()}
@@ -931,11 +955,16 @@ async function odRestore(){
       [...list.map(x=>[x.name+(x.name===prefs.get('odDir')?' (dieses Gerät)':'')+', '+new Date(x.lastModifiedDateTime).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'}),x.name,'plain wide']),['Abbrechen','']]);
     if(!dir)return;
     toast('Sicherung wird gelesen',true);
-    const j=await odGet(dir+'/tagebuch.json');if(!j)throw userErr('In diesem Ordner liegt keine vollständige Sicherung.');
+    let data=await odParse(await odGet(dir+'/tagebuch.json'));
+    if(!data){
+      data=await odParse(await odGet(dir+'/tagebuch-vorher.json'));toast('');
+      if(!data)throw userErr('Die Liste der Einträge in diesem Ordner fehlt oder ist beschädigt, und es gibt keine Reserve. Hast du das ursprüngliche Gerät noch, tippe dort auf „Jetzt nach OneDrive sichern“, dann wird sie neu geschrieben.');
+      if(!await ask('Reserve verwenden?','Die neueste Liste der Einträge fehlt oder ist beschädigt. Es gibt aber die Fassung davor vom '+new Date(data.created).toLocaleString('de-DE',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr. Spätere Änderungen fehlen darin.','Reserve einspielen'))return;
+    }
     let k=0;
-    await importData(JSON.parse(await j.text()),dir,async m=>{
+    await importData(data,dir,async m=>{
       toast(`Datei ${++k} wird aus OneDrive geladen`,true);
-      const b=await odGet(dir+'/medien/'+m.id+'.'+extOf(m));if(!b)return null;
+      const b=await odGet(dir+'/medien/'+m.id+'.'+extOf(m));if(!b){n.miss=(n.miss||0)+1;return null}
       const t=await odGet(dir+'/vorschau/'+m.id+'.jpg');
       return{blob:new Blob([b],{type:m.type}),thumb:t?new Blob([t],{type:'image/jpeg'}):null};
     },n);
