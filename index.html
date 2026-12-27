@@ -86,7 +86,7 @@ label{display:block;font-size:14px;color:var(--soft);margin:14px 0 4px}
 .add button{background:var(--tint);padding:10px 0 8px;min-height:68px;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:4px}
 .mi{display:grid;grid-template-columns:88px minmax(0,1fr) 48px;gap:8px;align-items:center;margin-bottom:10px}
 .mi .th{height:88px;border-radius:12px}
-.mi textarea{min-height:96px}.mi .side{display:grid}.mi .say{grid-column:1/-1}.mi .rec{margin:0 0 6px}
+.mi textarea{min-height:96px}.side{display:grid;flex:none}.mi .say{grid-column:1/-1}.mi .rec{margin:0 0 6px}
 .under{display:flex;gap:8px;margin-top:10px}.under>*{flex:1 1 0;min-width:0}.under>button{margin-top:0!important}
 .priv{display:flex;align-items:center;justify-content:center;gap:10px;margin:0;min-height:48px;border-radius:12px;background:var(--tint);color:var(--ink);font-size:16px;font-weight:500;cursor:pointer}
 .priv input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none;margin:0;accent-color:var(--blue)}
@@ -187,7 +187,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.17';
+const VERSION='1.18';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -269,6 +269,12 @@ const trips=()=>chapters.filter(c=>c.trip),tripOf=e=>e.trip?chapters.find(c=>c.t
 /* Kleine Änderungen an gespeicherten Einträgen der Reihe nach, damit keine die andere überschreibt */
 let patching=Promise.resolve();
 function patchEntry(id,fn){const p=patching.then(async()=>{const o=entries.find(x=>x.id===id);if(!o)return;const e=structuredClone(o);if(fn(e)!==false)await saveEntry(e)});patching=p.catch(()=>{});return p}
+/* Ein Bild löschen. Bleibt vom Eintrag nichts übrig, verschwindet er ganz. */
+function removePic(eid,mid){
+  const p=patching.then(async()=>{const o=entries.find(x=>x.id===eid);if(!o)return;const e=structuredClone(o);e.media=e.media.filter(m=>m.id!==mid);
+    if(!e.media.length&&!e.title.trim()&&!e.text.trim())return dropEntry(o);
+    e.updated=Date.now();await tx('readwrite',(es,ms)=>{ms.delete(mid);es.put(e)});remember(e)});
+  patching=p.catch(()=>{});return p}
 const sortAll=()=>entries.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.created-a.created);
 function remember(e){const i=entries.findIndex(x=>x.id===e.id);i<0?entries.push(e):entries[i]=e;sortAll()}
 async function saveEntry(e,rec){e.updated=Date.now();const copy=structuredClone(e);
@@ -362,7 +368,7 @@ function openHelp(){
     ['Bilder und mehr','Mit „Foto“ und „Video“ nimmst du direkt auf. „Galerie“ holt vorhandene Bilder und Videos, „Ton“ nimmt eine Sprachnotiz auf, „Datei“ hängt alles andere an. Neben jedem Bild ist Platz für einen Kommentar'+(Speech?', zum Tippen oder zum Sprechen über das Mikrofon daneben':'')+'.'],
     ['Lesen und ändern','Lange Texte klappst du in der Übersicht mit „Mehr anzeigen“ auf. Tippst du auf den Eintrag selbst, öffnet er sich ganz, mit allen Bildern. Zum Ändern tippst du dort auf „Bearbeiten“. Dort löschst du den Eintrag auch, mit dem Papierkorb oben links.'],
     ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
-    ['Reisen','Lege unter „Reisen“ eine Reise an, auf Wunsch mit Zeitraum, und öffne sie. Dort siehst du nur diese Reise, und alles Neue gehört automatisch dazu. „Galerie“ nimmt viele Bilder auf einmal, ordnet sie nach dem Aufnahmetag und lässt dich zu jedem einen Kommentar schreiben. Danach startest du die Diaschau oder erstellst ein PDF oder eine Webseite. In der Diaschau lässt das Dreieck oben links die Bilder von selbst weiterlaufen. Im Tagebuch stehen die Einträge ebenfalls, mit dem Namen der Reise. Einen vorhandenen Eintrag ordnest du beim Bearbeiten ganz unten einer Reise zu.'],
+    ['Reisen','Lege unter „Reisen“ eine Reise an, auf Wunsch mit Zeitraum, und öffne sie. Dort siehst du nur diese Reise, und alles Neue gehört automatisch dazu. „Galerie“ nimmt viele Bilder auf einmal, ordnet sie nach dem Aufnahmetag und lässt dich zu jedem einen Kommentar schreiben. Über „Bilder kommentieren oder löschen“ kommst du später wieder dorthin und entfernst einzelne Bilder mit dem Papierkorb. Danach startest du die Diaschau oder erstellst ein PDF oder eine Webseite. In der Diaschau lässt das Dreieck oben links die Bilder von selbst weiterlaufen. Im Tagebuch stehen die Einträge ebenfalls, mit dem Namen der Reise. Einen vorhandenen Eintrag ordnest du beim Bearbeiten ganz unten einer Reise zu.'],
     ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einem Sommer. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben.'],
     ['Privat','Neue Einträge im Tagebuch sind zunächst privat und kommen in keine Präsentation, kein PDF und keine Webseite. Nimm das Häkchen unter dem Textfeld weg, wenn du einen Eintrag zeigen möchtest, oder gib ihn später im Kapitel frei. In einer Reise ist es umgekehrt: Dort wird alles gezeigt, was du nicht als privat markierst.'],
     ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und bewahre die Datei auf deinem PC oder in deiner Cloud auf. Mit OneDrive verbunden, sichert sich das Tagebuch auf Wunsch von selbst, und ein zweites Gerät spielt die Sicherung von dort ein. Weiter unten stellst du außerdem ein, ob du den Speicherort jedes Mal wählst und nach wie vielen Tagen dich das Tagebuch erinnert. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
@@ -1186,7 +1192,7 @@ function openTrip(id){
         c.intro?h('div',{class:'read'},c.intro):null,
         es.length?[h('button',{class:'primary wide',style:'min-height:56px;margin:0;display:flex;align-items:center;justify-content:center;gap:10px',onclick:show(openShow)},ic('show'),'Diaschau starten'),
           h('div',{class:'pair'},h('button',{class:'plain',onclick:show(makePdf)},ic('book'),'PDF'),h('button',{class:'plain',onclick:show(makeHtml)},ic('send'),'Webseite')),
-          n?h('button',{class:'plain wide',style:'min-height:52px;display:flex;align-items:center;justify-content:center;gap:8px',onclick:()=>openCaps(id)},ic('say'),'Bilder kommentieren'):null]:null,
+          n?h('button',{class:'plain wide',style:'min-height:52px;display:flex;align-items:center;justify-content:center;gap:8px',onclick:()=>openCaps(id)},ic('say'),'Bilder kommentieren oder löschen'):null]:null,
         priv.length>1?h('button',{class:'plain wide',onclick:async()=>{if(await ask('Alle zeigen?',priv.length+' private Einträge erscheinen dann in Diaschau, PDF und Webseite. Sieh sie vorher am besten kurz durch.','Alle zeigen'))free(priv)}},'Alle '+priv.length+' privaten Einträge zeigen'):null,
         out,h('button',{style:'display:block;color:var(--blue);padding-left:0;margin-top:12px;text-align:left',onclick:()=>viaFiles(f=>tripAdd(id,f))},'Bilder über die Dateiauswahl hinzufügen'),
         h('button',{style:'display:block;color:var(--blue);padding-left:0;text-align:left',onclick:()=>openAdopt(id)},'Einträge aus dem Tagebuch übernehmen')),
@@ -1264,7 +1270,12 @@ function openCaps(id,only){
       const t=h('textarea',{rows:2,placeholder:'Kommentar','aria-label':'Kommentar zu '+m.name,oninput:()=>{todo.set(m.id,{e:e.id,t:t.value});state.textContent='';grow();clearTimeout(timer);timer=setTimeout(flush,500)}});t.value=m.caption;setTimeout(grow);
       const mic=micFor(t,'Kommentar zu '+m.name+' diktieren'),pic=h('button',{class:'th','aria-label':'Bild groß zeigen',onclick:()=>openView(e,m.id)}),th=thumb(m);
       pic.dataset.m=m.id;pic.append(...th.childNodes);eye.unobserve(th);eye.observe(pic);
-      out.push(h('div',{class:'capt'},pic,h('div',{class:'withmic'},t,mic.btn),mic.box));
+      const box=h('div',{class:'capt'},pic,h('div',{class:'withmic'},t,h('div',{class:'side'},mic.btn,h('button',{class:'ic danger','aria-label':m.name+' löschen',onclick:async()=>{
+        endDict();if(!await ask('Bild löschen?','Das Bild und sein Kommentar verschwinden aus der Reise und aus dem Tagebuch. Das Original in deiner Galerie bleibt erhalten.','Löschen',true))return;
+        try{todo.delete(m.id);await flush();await removePic(e.id,m.id);const head=box.previousElementSibling,after=box.nextElementSibling;box.remove();
+          if(head?.classList.contains('dayh')&&!after?.classList.contains('capt'))head.remove();
+          if(!list.children.length)list.append(h('p',{class:'soft'},'Hier sind keine Bilder mehr.'));state.textContent='Gelöscht'}catch(x){problem(x)}}},ic('trash')))),mic.box);
+      out.push(box);
     }
     list.replaceChildren(...(out.length?out:[h('p',{class:'soft'},'Alle Bilder haben einen Kommentar.')]));
   };
@@ -1272,7 +1283,7 @@ function openCaps(id,only){
     return cnt(only.size,'Bild','Bilder')+' hinzugefügt'+(ds.length?', '+'vom '+span(ds[0],ds.at(-1)):'')+'.'+(only.size>=90?' Fehlen noch welche? Die Galerie nimmt höchstens 100 Bilder auf einmal. Tippe in der Reise einfach noch einmal auf „Galerie“.':'')};
   const hide=()=>{if(document.hidden)flush()};document.addEventListener('visibilitychange',hide);addEventListener('pagehide',flush);
   openLayer(h('section',{class:'layer'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back')),state,h('button',{class:'primary',onclick:back},'Fertig')),
-    h('div',{class:'body'},h('h1',{},'Bilder kommentieren'),only?h('p',{},sum()):null,h('p',{class:'soft'},only?'Schreib oder sprich zu jedem Bild, was du magst. Leer lassen geht auch.':'Kommentare erscheinen in Diaschau, PDF und Webseite unter dem Bild.'),only?null:chip,list)),
+    h('div',{class:'body'},h('h1',{},only?'Bilder kommentieren':'Alle Bilder'),only?h('p',{},sum()):null,h('p',{class:'soft'},only?'Schreib oder sprich zu jedem Bild, was du magst. Leer lassen geht auch.':'Kommentare erscheinen in Diaschau, PDF und Webseite unter dem Bild. Mit dem Papierkorb löschst du ein Bild.'),only?null:chip,list)),
     {close:()=>{endDict();document.removeEventListener('visibilitychange',hide);removeEventListener('pagehide',flush);flush().then(()=>{layers.at(-1)?.show?.();render();odSoon()})}});
   draw();
 }
