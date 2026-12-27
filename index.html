@@ -118,6 +118,7 @@ label{display:block;font-size:14px;color:var(--soft);margin:14px 0 4px}
 select{width:100%;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:12px;padding:11px 14px;min-height:48px;font:inherit}
 .hero{height:230px;border-radius:14px;margin-bottom:16px}
 .dayh{font-size:18px;margin:28px 0 10px}.dayh span{color:var(--blue)}
+.dayh small{white-space:nowrap;font-weight:400;font-size:14px;color:var(--soft);margin-left:6px}.gap{margin:10px 0;color:var(--soft);font-size:15px}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:8px 0}
 .pair button{display:flex;align-items:center;justify-content:center;gap:8px;padding:0 8px;min-height:52px}
 .tbar{position:sticky;bottom:0;z-index:3;display:flex;gap:8px;padding:10px 16px calc(10px + var(--safeb));background:var(--card);border-top:1px solid var(--line)}
@@ -186,7 +187,7 @@ dialog .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
-const VERSION='1.15';
+const VERSION='1.17';
 /* ---------- Kleine Helfer ---------- */
 const $=s=>document.querySelector(s);
 function h(tag,props,...kids){
@@ -361,7 +362,7 @@ function openHelp(){
     ['Bilder und mehr','Mit „Foto“ und „Video“ nimmst du direkt auf. „Galerie“ holt vorhandene Bilder und Videos, „Ton“ nimmt eine Sprachnotiz auf, „Datei“ hängt alles andere an. Neben jedem Bild ist Platz für einen Kommentar'+(Speech?', zum Tippen oder zum Sprechen über das Mikrofon daneben':'')+'.'],
     ['Lesen und ändern','Lange Texte klappst du in der Übersicht mit „Mehr anzeigen“ auf. Tippst du auf den Eintrag selbst, öffnet er sich ganz, mit allen Bildern. Zum Ändern tippst du dort auf „Bearbeiten“. Dort löschst du den Eintrag auch, mit dem Papierkorb oben links.'],
     ['Suchen','Du findest Einträge über ein Wort, einen Ort, ein Schlagwort oder den Kalender.'],
-    ['Reisen','Lege unter „Reisen“ eine Reise an und öffne sie. Dort siehst du nur diese Reise, und alles Neue gehört automatisch dazu. „Galerie“ nimmt viele Bilder auf einmal, ordnet sie nach dem Aufnahmetag und lässt dich zu jedem einen Kommentar schreiben. Danach startest du die Diaschau oder erstellst ein PDF oder eine Webseite. In der Diaschau lässt das Dreieck oben links die Bilder von selbst weiterlaufen. Im Tagebuch stehen die Einträge ebenfalls, mit dem Namen der Reise. Einen vorhandenen Eintrag ordnest du beim Bearbeiten ganz unten einer Reise zu.'],
+    ['Reisen','Lege unter „Reisen“ eine Reise an, auf Wunsch mit Zeitraum, und öffne sie. Dort siehst du nur diese Reise, und alles Neue gehört automatisch dazu. „Galerie“ nimmt viele Bilder auf einmal, ordnet sie nach dem Aufnahmetag und lässt dich zu jedem einen Kommentar schreiben. Danach startest du die Diaschau oder erstellst ein PDF oder eine Webseite. In der Diaschau lässt das Dreieck oben links die Bilder von selbst weiterlaufen. Im Tagebuch stehen die Einträge ebenfalls, mit dem Namen der Reise. Einen vorhandenen Eintrag ordnest du beim Bearbeiten ganz unten einer Reise zu.'],
     ['Kapitel','Gib einem Zeitraum einen Namen, zum Beispiel einem Sommer. Die Einträge daraus erscheinen von selbst. Nimm das Häkchen weg, wenn etwas nicht gezeigt werden soll. Danach startest du die Präsentation oder erstellst ein PDF oder eine Webseite zum Weitergeben.'],
     ['Privat','Neue Einträge im Tagebuch sind zunächst privat und kommen in keine Präsentation, kein PDF und keine Webseite. Nimm das Häkchen unter dem Textfeld weg, wenn du einen Eintrag zeigen möchtest, oder gib ihn später im Kapitel frei. In einer Reise ist es umgekehrt: Dort wird alles gezeigt, was du nicht als privat markierst.'],
     ['Sichern','Tippe regelmäßig unter „Sicherung“ auf „Jetzt sichern“ und bewahre die Datei auf deinem PC oder in deiner Cloud auf. Mit OneDrive verbunden, sichert sich das Tagebuch auf Wunsch von selbst, und ein zweites Gerät spielt die Sicherung von dort ein. Weiter unten stellst du außerdem ein, ob du den Speicherort jedes Mal wählst und nach wie vielen Tagen dich das Tagebuch erinnert. Das Tagebuch liegt nur auf diesem Gerät und nur in diesem Browser. Gehen App, Browserdaten oder Gerät verloren, hilft nur diese Datei.'],
@@ -489,13 +490,13 @@ function videoThumb(file){
   });
 }
 /* Dateien aus der Galerie sofort ganz einlesen. Android gibt sie sonst nur verzögert heraus, und spätere Zugriffe können scheitern. */
-async function hold(file){
+async function hold(file,again=2){
   if(file.size>3e8)return file;
   const parts=[],S=8388608;
   for(let o=0;o<file.size||(!o&&!parts.length);o+=S){
     for(let t=0;;t++){
       try{parts.push(await file.slice(o,o+S).arrayBuffer());break}
-      catch(x){if(t>=2){console.warn(x);throw Object.assign(new Error(x.message),{name:x.name,user:'„'+(file.name||'Datei')+'“ konnte nicht gelesen werden. Liegt sie vielleicht nur in der Cloud und nicht auf dem Handy? Öffne sie einmal in der Galerie, warte kurz und versuche es dann noch einmal. (Technischer Hinweis: '+x.name+')'})}await new Promise(r=>setTimeout(r,500*(t+1)))}
+      catch(x){if(t>=again){console.warn(x);throw Object.assign(new Error(x.message),{name:x.name,user:'„'+(file.name||'Datei')+'“ konnte nicht gelesen werden. Liegt sie vielleicht nur in der Cloud und nicht auf dem Handy? Öffne sie einmal in der Galerie, warte kurz und versuche es dann noch einmal. (Technischer Hinweis: '+x.name+')'})}await new Promise(r=>setTimeout(r,500*(t+1)))}
     }
     if(!file.size)break;
   }
@@ -604,14 +605,18 @@ async function openFiles(opts,props,then){
 }
 const viaFiles=then=>openFiles({types:[{description:'Bilder und Videos',accept:{'image/*':['.jpg','.jpeg','.png','.webp','.gif','.heic','.heif'],'video/*':['.mp4','.webm','.mov','.3gp']}}],startIn:'pictures'},{accept:'image/*,video/*,*/*',multiple:true},then);
 /* Die Fotoauswahl von Android gibt manche Fotos nicht lesbar heraus. Über die Dateiauswahl klappt es dann meist. */
-async function offerFiles(n,then){
+async function offerFiles(n,then,extra=''){
   const a=await choose(n===1?'Ein Foto ließ sich nicht öffnen':n+' Fotos ließen sich nicht öffnen',
-    'Die Fotoauswahl von Android hat '+(n===1?'dieses Foto':'diese Fotos')+' nicht lesbar herausgegeben. Das ist ein bekannter Fehler von Android und Chrome. Wähle '+(n===1?'es':'sie')+' bitte noch einmal über die Dateiauswahl aus, dort klappt es in der Regel. Unter „Bilder“ oder im Ordner DCIM/Camera findest du deine Fotos.',
+    'Die Fotoauswahl von Android hat '+(n===1?'dieses Foto':'diese Fotos')+' nicht lesbar herausgegeben. Das ist ein bekannter Fehler von Android und Chrome. Wähle '+(n===1?'es':'sie')+' bitte noch einmal über die Dateiauswahl aus, dort klappt es in der Regel. Unter „Bilder“ oder im Ordner DCIM/Camera findest du deine Fotos.'+extra,
     [['Abbrechen',''],['Dateiauswahl öffnen','f','primary']]);
   if(a==='f')viaFiles(then);return a==='f';
 }
-/* gleich nach der Auswahl der Reihe nach einlesen, unabhängig von der Weiterverarbeitung */
-function holdAll(files){let r=Promise.resolve();const held=files.map(f=>{const x=r.then(()=>hold(f));r=x.catch(()=>{});return x});held.forEach(x=>x.catch(()=>{}));return held}
+/* Der Reihe nach einlesen und nur die nächste Datei vorhalten. Alle auf einmal wären bei vielen Fotos zu viel für den Arbeitsspeicher. */
+function reader(files){
+  /* Gibt die Fotoauswahl einmal etwas Unlesbares heraus, lohnt langes Wiederholen bei den übrigen nicht */
+  let again=2;const got=[],get=i=>i<files.length?got[i]||(got[i]=hold(files[i],again).catch(x=>{if(x.name==='NotReadableError')again=0;throw x})):null;get(0)?.catch(()=>{});
+  return async i=>{try{return await get(i)}finally{got[i]=null;get(i+1)?.catch(()=>{})}};
+}
 /* ---------- Schreiben ---------- */
 function openEdit(old,o={}){
   const e=old?structuredClone(entries.find(x=>x.id===old.id)||old):{id:uid(),date:isoMin(new Date()),title:'',text:'',place:'',tags:[],media:[],private:!o.trip,...(o.trip?{trip:o.trip}:{}),created:Date.now(),updated:0};
@@ -650,13 +655,13 @@ function openEdit(old,o={}){
       try{e.updated=Date.now();const copy=structuredClone(e);await tx('readwrite',(es,ms)=>{ms.delete(m.id);es.put(copy)});remember(copy)}catch(x){problem(x)}
     }},ic('trash'))),mic.box)}))};
   const add=files=>{files=[...files];if(!files.length)return;
-    const held=holdAll(files);
+    const read=reader(files);
     chain=chain.then(async()=>{
     const stuck=[];
     for(let i=0;i<files.length;i++){
       toast(files.length>1?`Wird gespeichert, ${i+1} von ${files.length}`:'Wird gespeichert',true);
       try{
-        const p=await prepare(await held[i]);if(gone)break;e.media.push(p.meta);
+        const p=await prepare(await read(i));if(gone)break;e.media.push(p.meta);
         if(p.gps&&(!e.placeBy||e.placeBy==='gps')){const n=await placeName(p.gps).catch(()=>'');if(n&&(!e.placeBy||e.placeBy==='gps'))setPlace(n,'foto',p.gps)}
         try{await saveEntry(e,p.rec)}catch(x){e.media=e.media.filter(m=>m!==p.meta);throw x}
         prefs.set('draft',layers.some(l=>l.el===el)?e.id:null);drawMedia();
@@ -1054,7 +1059,7 @@ const isPic=m=>m.kind==='image'||m.kind==='video';
 const coverOf=es=>{const a=es.flatMap(e=>e.media);return a.find(m=>m.kind==='image')||a.find(m=>m.kind==='video')};
 const coverFor=(c,es)=>(c.cover&&es.flatMap(e=>e.media).find(m=>m.id===c.cover))||null;
 const dayNo=(c,d)=>Math.round((new Date(d.slice(0,10)+'T12:00')-new Date(c.from+'T12:00'))/864e5)+1;
-const dayTag=(c,e)=>c.trip?'Tag '+dayNo(c,e.date)+', ':'';
+const dayTag=(c,e)=>c.trip?dayName(c,e.date.slice(0,10))+', ':'';
 function span(a,b){
   const o={day:'numeric',month:'long',year:'numeric'};if(a===b)return fmt(a,o);
   if(a.slice(0,7)===b.slice(0,7))return+a.slice(8)+'. bis '+fmt(b,o);
@@ -1115,16 +1120,19 @@ function openChap(id){
 }
 /* ---------- Reisen ---------- */
 const tripAll=id=>entries.filter(e=>e.trip===id).reverse();
-const ranged=(c,es)=>es.length?{...c,from:es[0].date.slice(0,10),to:es.at(-1).date.slice(0,10)}:c;
+/* Zeitraum der Reise: angegeben (start, end), sonst aus dem ersten und letzten Eintrag */
+const ranged=(c,es)=>{let from=c.start||es[0]?.date.slice(0,10)||c.end||c.from,to=c.end||es.at(-1)?.date.slice(0,10)||from;if(to<from)to=from;return{...c,from,to}};
+const dayName=(r,d)=>r.start&&d<r.start?'Vor der Reise':r.end&&d>r.end?'Nach der Reise':'Tag '+dayNo(r,d);
+const addDay=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return isoDay(x)};
 const picsOf=es=>es.flatMap(e=>e.media).filter(isPic).length;
 function viewTrips(){
   const add=h('button',{class:'primary wide',onclick:()=>editTrip()},'Neue Reise'),ts=trips();
   if(!ts.length)return[h('h1',{},'Reisen'),h('div',{class:'empty'},h('h2',{},'Wohin geht es?'),
     h('p',{class:'soft'},'Eine Reise ist ein eigener Bereich: Du sammelst Bilder, schreibst Kommentare dazu und zeigst sie später als Diaschau.'),add)];
-  const rows=ts.map(c=>({c,es:tripAll(c.id)})).sort((a,b)=>{const d=x=>x.es.length?x.es.at(-1).date:'9'+x.c.created;return d(a)<d(b)?1:-1});
+  const rows=ts.map(c=>({c,es:tripAll(c.id)})).sort((a,b)=>{const d=x=>x.c.end||x.c.start||(x.es.length?x.es.at(-1).date:'9'+x.c.created);return d(a)<d(b)?1:-1});
   return[h('h1',{},'Reisen'),add,...rows.map(({c,es})=>{const m=coverFor(c,es)||coverOf(es),r=ranged(c,es),n=picsOf(es);
     return h('button',{class:'card chap',onclick:()=>openTrip(c.id)},m?thumb(m):null,h('span',{class:'in'},h('strong',{},c.title),
-      h('span',{class:'meta'},es.length?span(r.from,r.to)+(n?' · '+cnt(n,'Bild','Bilder'):''):'Noch leer')))})];
+      h('span',{class:'meta'},es.length||c.start||c.end?span(r.from,r.to)+(n?' · '+cnt(n,'Bild','Bilder'):''):'Noch leer')))})];
 }
 function editTrip(old){
   const today=isoDay(new Date()),c=old?structuredClone(old):{id:uid(),trip:true,title:'',from:today,to:today,intro:'',skip:[],created:Date.now(),updated:0};
@@ -1133,6 +1141,7 @@ function editTrip(old){
   const touch=()=>{dirty=true;clearTimeout(timer);timer=setTimeout(save,500)};
   const title=h('input',{id:'t-title',value:c.title,autocomplete:'off',placeholder:'z. B. Rhodos 2027',style:'font-weight:600',oninput:ev=>{c.title=ev.target.value;touch()}});
   const intro=h('textarea',{id:'t-intro',rows:4,placeholder:'Ein paar Sätze für die Titelseite, wenn du magst',oninput:ev=>{c.intro=ev.target.value;touch()}});intro.value=c.intro;
+  const dt=(k,o)=>h('input',{type:'date',id:'t-'+k,value:c[k]||'',onchange:ev=>{if(ev.target.value)c[k]=ev.target.value;else delete c[k];if(c.start&&c.end&&c.end<c.start){c[o]=c[k];$('#t-'+o).value=c[k]}touch()}});
   const cMic=micFor(title,'Namen diktieren'),iMic=micFor(intro,'Einleitung diktieren');
   const done=async()=>{endDict();if(!c.title.trim()&&(dirty||old)){await ask('Wie soll die Reise heißen?','Ohne Namen kann sie nicht gespeichert werden.');title.focus();return}
     await save();back();if(!old&&c.updated)setTimeout(()=>openTrip(c.id),80)};
@@ -1142,8 +1151,9 @@ function editTrip(old){
     onclick:()=>{c.cover=m.id;[...grid.children].forEach((x,k)=>x.setAttribute('aria-pressed',String(covers[k].id===c.cover)));touch()}});b.dataset.m=m.id;b.append(...t.childNodes);eye.unobserve(t);eye.observe(b);return b}));
   openLayer(h('section',{class:'layer'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back')),h('span',{class:'sp'}),h('button',{class:'primary',onclick:done},'Fertig')),
     h('div',{class:'body'},h('h1',{},old?'Reise bearbeiten':'Neue Reise'),h('label',{for:'t-title'},'Name'),h('div',{class:'withmic'},title,cMic.btn),cMic.box,
+      h('div',{class:'two'},h('div',{},h('label',{for:'t-start'},'Vom'),dt('start','end')),h('div',{},h('label',{for:'t-end'},'Bis'),dt('end','start'))),
+      h('p',{class:'soft',style:'font-size:14px;margin:6px 0 0'},'Lässt du die Daten leer, gelten der erste und der letzte Tag deiner Bilder und Einträge.'),
       h('label',{for:'t-intro'},'Einleitung'),h('div',{class:'withmic'},intro,iMic.btn),iMic.box,
-      old?null:h('p',{class:'soft',style:'margin-top:12px'},'Die Reisedaten ergeben sich von selbst aus deinen Bildern und Einträgen.'),
       covers.length?[h('h2',{},'Titelbild'),grid]:null,
       old?h('button',{class:'danger',style:'margin-top:24px;padding-left:0',onclick:async()=>{
         if(!await ask('Reise löschen?','Nur die Reise als Zusammenstellung wird gelöscht. Alle Einträge und Bilder bleiben im Tagebuch erhalten.','Löschen',true))return;
@@ -1158,22 +1168,28 @@ function openTrip(id){
     const y=el.scrollTop,es=tripAll(id),r=ranged(c,es),n=picsOf(es),shown=es.filter(e=>!e.private),m=coverFor(c,shown)||coverOf(shown)||coverOf(es);
     const show=fn=>()=>shown.length?fn(ranged(c,shown),shown):ask('Noch nichts zu zeigen','Alle Einträge dieser Reise sind privat. Gib mindestens einen frei.');
     const free=l=>Promise.all(l.map(e=>patchEntry(e.id,x=>{x.private=false}))).catch(problem).then(draw);
-    const priv=es.filter(e=>e.private),out=[];let d='';
+    const priv=es.filter(e=>e.private),out=[],perDay=new Map();let d='';
+    for(const e of es){const k=e.date.slice(0,10);perDay.set(k,(perDay.get(k)||0)+e.media.filter(isPic).length)}
+    /* Bei angegebenem Zeitraum auch Tage nennen, an denen noch nichts steht, höchstens bis heute */
+    const today=isoDay(new Date());let next=c.start||'';
+    const gaps=until=>{if(!c.start||!c.end)return;for(let n=0;next<until&&next<=c.end&&next<=today&&n<90;n++){if(!perDay.has(next))out.push(h('p',{class:'gap'},dayName(r,next)+', '+fmt(next,{weekday:'long',day:'numeric',month:'long'})+': noch nichts'));next=addDay(next,1)}};
     for(const e of es){
-      const dd=e.date.slice(0,10);if(dd!==d){d=dd;out.push(h('h2',{class:'dayh'},h('span',{},'Tag '+dayNo(r,dd)),', '+fmt(dd,{weekday:'long',day:'numeric',month:'long'})))}
+      const dd=e.date.slice(0,10);if(dd!==d){gaps(dd);d=dd;out.push(h('h2',{class:'dayh'},h('span',{},dayName(r,dd)),', '+fmt(dd,{weekday:'long',day:'numeric',month:'long'}),perDay.get(dd)?h('small',{},cnt(perDay.get(dd),'Bild','Bilder')):null))}
       if(e.private)out.push(h('button',{class:'free',onclick:()=>free([e])},'Privat. In der Reise zeigen'));
       const k=card(e,[],()=>openRead(e.id,false));k.style.marginBottom='12px';out.push(k);
     }
+    gaps('9999');
     const hero=m?thumb(m):null;if(hero){hero.classList.add('hero');hero.querySelector('.pl')?.remove()}
     el.replaceChildren(h('div',{class:'trip'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Reise schließen',onclick:back},ic('back')),h('span',{class:'sp'}),h('button',{class:'plain',onclick:()=>editTrip(c)},'Bearbeiten')),
       h('div',{class:'body'},hero,h('h1',{style:'margin-bottom:4px'},c.title),
-        h('p',{class:'soft'},es.length?span(r.from,r.to)+' · '+cnt(dayNo(r,r.to),'Tag','Tage')+(n?' · '+cnt(n,'Bild','Bilder'):''):'Noch leer. Füge unten Bilder hinzu oder schreib einen ersten Eintrag.'),
+        h('p',{class:'soft'},es.length||c.start||c.end?span(r.from,r.to)+' · '+cnt(dayNo(r,r.to),'Tag','Tage')+(n?' · '+cnt(n,'Bild','Bilder'):''):'Noch leer. Füge unten Bilder hinzu oder schreib einen ersten Eintrag.'),
         c.intro?h('div',{class:'read'},c.intro):null,
         es.length?[h('button',{class:'primary wide',style:'min-height:56px;margin:0;display:flex;align-items:center;justify-content:center;gap:10px',onclick:show(openShow)},ic('show'),'Diaschau starten'),
           h('div',{class:'pair'},h('button',{class:'plain',onclick:show(makePdf)},ic('book'),'PDF'),h('button',{class:'plain',onclick:show(makeHtml)},ic('send'),'Webseite')),
           n?h('button',{class:'plain wide',style:'min-height:52px;display:flex;align-items:center;justify-content:center;gap:8px',onclick:()=>openCaps(id)},ic('say'),'Bilder kommentieren'):null]:null,
         priv.length>1?h('button',{class:'plain wide',onclick:async()=>{if(await ask('Alle zeigen?',priv.length+' private Einträge erscheinen dann in Diaschau, PDF und Webseite. Sieh sie vorher am besten kurz durch.','Alle zeigen'))free(priv)}},'Alle '+priv.length+' privaten Einträge zeigen'):null,
-        out,h('button',{style:'color:var(--blue);padding-left:0;margin-top:12px;text-align:left',onclick:()=>openAdopt(id)},'Einträge aus dem Tagebuch übernehmen')),
+        out,h('button',{style:'display:block;color:var(--blue);padding-left:0;margin-top:12px;text-align:left',onclick:()=>viaFiles(f=>tripAdd(id,f))},'Bilder über die Dateiauswahl hinzufügen'),
+        h('button',{style:'display:block;color:var(--blue);padding-left:0;text-align:left',onclick:()=>openAdopt(id)},'Einträge aus dem Tagebuch übernehmen')),
       h('div',{class:'tbar'},[['photo','Foto',()=>pickFiles({accept:'image/*',capture:'environment'},f=>tripAdd(id,f,true))],['gallery','Galerie',()=>pickFiles({accept:'image/*,video/*',multiple:true},f=>tripAdd(id,f))],['pen','Schreiben',()=>openEdit(null,{trip:id})]]
         .map(([i,t,f],k)=>h('button',{class:k===1?'primary':'plain',onclick:f},ic(i),t)))));
     el.scrollTop=y;
@@ -1181,19 +1197,33 @@ function openTrip(id){
   /* Bleibt die Reise offen, wenn Android die App beendet, geht es beim nächsten Start hier weiter */
   openLayer(el,{root:true,show:draw,close:()=>prefs.set('trip',null)});prefs.set('trip',id);draw();
 }
+/* Dasselbe Bild erkennen, auch wenn es über Galerie und Dateiauswahl unter verschiedenen Namen kommt:
+   gleiche Aufnahmezeit und Vorschaubild Byte für Byte gleich */
+async function sameThumb(a,b){
+  if(!a||!b||a.size!==b.size)return false;
+  const[x,y]=(await Promise.all([a.arrayBuffer(),b.arrayBuffer()])).map(v=>new Uint8Array(v));return x.every((v,i)=>v===y[i]);
+}
+async function inTripAlready(id,p){
+  for(const m of tripAll(id).flatMap(e=>e.media)){
+    if(m.kind!==p.meta.kind||(m.taken||'')!==(p.taken||''))continue;
+    if(p.taken&&m.name===p.meta.name&&m.src===p.meta.src)return true;
+    const r=await getMedia(m.id);if(r&&await sameThumb(r.thumb,p.rec.thumb))return true;
+  }
+  return false;
+}
 /* Bilder nach Aufnahmetag einsortieren: je Tag ein Bildereintrag, darin nach Uhrzeit */
 let adding=false;
 async function tripAdd(id,files,camera,before){
   if(!files.length||adding)return;adding=true;
-  const held=holdAll(files),fresh=new Set(before),stuck=[],bad=[];let twice=0,noDate=null,stop=false,full=null;
+  const read=reader(files),fresh=new Set(before),stuck=[],bad=[];let twice=0,noDate=null,stop=false,full=null;
   const line=h('p',{role:'status'}),bar=h('progress',{max:files.length,value:0}),dlg=h('dialog',{},h('h2',{},'Bilder werden hinzugefügt'),line,bar,h('div',{class:'btns'},h('button',{class:'plain',onclick:()=>dlg.close()},'Anhalten')));
   dlg.addEventListener('close',()=>stop=true);document.body.append(dlg);dlg.showModal();
   for(let i=0;i<files.length&&!stop;i++){
     line.textContent=(i+1)+' von '+files.length;bar.value=i;
     try{
-      const f=await held[i];held[i]=null;if(stop)break;const p=await prepare(f);if(stop)break;
+      prefs.set('import',{id,n:files.length,i});const f=await read(i);if(stop)break;const p=await prepare(f);if(stop)break;
       if(p.meta.kind!=='image'&&p.meta.kind!=='video'){bad.push(p.meta.name);continue}
-      if(p.taken&&tripAll(id).some(e=>e.media.some(m=>m.name===p.meta.name&&m.taken===p.taken&&m.src===p.meta.src))){twice++;continue}
+      if(await inTripAlready(id,p)){twice++;continue}
       if(!p.taken&&camera)p.taken=p.meta.taken=isoMin(new Date());
       const day=p.taken&&p.taken.slice(0,10);
       const old=day?entries.find(e=>e.trip===id&&e.album&&!e.private&&e.date.slice(0,10)===day):noDate&&entries.find(e=>e.id===noDate);
@@ -1205,7 +1235,7 @@ async function tripAdd(id,files,camera,before){
       await saveEntry(e,p.rec);fresh.add(p.meta.id);
     }catch(x){console.warn(x);if(x&&x.name==='QuotaExceededError'){full=x;break}if(x&&x.name==='NotReadableError')stuck.push(files[i].name);else bad.push(files[i].name||'Datei')}
   }
-  adding=false;if(dlg.open)dlg.close();dlg.remove();
+  adding=false;prefs.set('import',null);if(dlg.open)dlg.close();dlg.remove();
   const here=()=>layers.at(-1)?.show?.();here();render();if(fresh.size)odSoon();
   /* Heute aufgenommen und noch kein Ort: aktueller Standort, wie beim Schreiben */
   const today=tripAll(id).find(e=>!e.placeBy&&e.date.slice(0,10)===isoDay(new Date())&&e.media.some(m=>fresh.has(m.id)&&m.taken));
@@ -1214,7 +1244,7 @@ async function tripAdd(id,files,camera,before){
   if(bad.length)await ask(bad.length===1?'Eine Datei fehlt':bad.length+' Dateien fehlen','Nicht hinzugefügt: '+bad.slice(0,5).join(', ')+(bad.length>5?' und weitere':'')+'. Hier passen nur Bilder und Videos. Andere Dateien hängst du über „Schreiben“ an.');
   if(twice)await ask('Schon vorhanden',(twice===1?'Ein Bild war':twice+' Bilder waren')+' bereits in dieser Reise und '+(twice===1?'wurde':'wurden')+' nicht noch einmal hinzugefügt.');
   if(noDate&&fresh.size)await ask('Kein Aufnahmedatum','Bei manchen Bildern war kein Aufnahmedatum zu finden. Sie stehen zusammen in einem eigenen Eintrag beim heutigen Tag. Das Datum änderst du dort über „Bearbeiten“.');
-  if(stuck.length&&await offerFiles(stuck.length,f=>tripAdd(id,f,false,fresh)))return;
+  if(stuck.length&&await offerFiles(stuck.length,f=>tripAdd(id,f,false,fresh),' Du kannst dort ruhig alle Bilder der Reise markieren. Was schon da ist, wird übersprungen.'))return;
   if(fresh.size&&chapters.some(c=>c.id===id))openCaps(id,fresh);
 }
 /* Bilder groß untereinander, jedes mit Kommentarfeld */
@@ -1226,10 +1256,10 @@ function openCaps(id,only){
   const state=h('span',{class:'sp',role:'status'}),list=h('div',{});
   const chip=h('button',{class:'chip','aria-pressed':'false',onclick:async()=>{endDict();await flush();bare=!bare;chip.setAttribute('aria-pressed',String(bare));draw()}},'Nur ohne Kommentar');
   const draw=()=>{
-    const es=tripAll(id),r=ranged({},es),out=[];let d='';
+    const es=tripAll(id),r=ranged(chapters.find(x=>x.id===id)||{},es),out=[];let d='';
     for(const e of es)for(const m of e.media){
       if(!isPic(m)||(only&&!only.has(m.id))||(bare&&m.caption.trim()))continue;
-      const dd=e.date.slice(0,10);if(dd!==d){d=dd;out.push(h('h2',{class:'dayh'},h('span',{},'Tag '+dayNo(r,dd)),', '+fmt(dd,{weekday:'long',day:'numeric',month:'long'})))}
+      const dd=e.date.slice(0,10);if(dd!==d){d=dd;out.push(h('h2',{class:'dayh'},h('span',{},dayName(r,dd)),', '+fmt(dd,{weekday:'long',day:'numeric',month:'long'})))}
       const grow=()=>{t.style.height='auto';t.style.height=t.scrollHeight+2+'px'};
       const t=h('textarea',{rows:2,placeholder:'Kommentar','aria-label':'Kommentar zu '+m.name,oninput:()=>{todo.set(m.id,{e:e.id,t:t.value});state.textContent='';grow();clearTimeout(timer);timer=setTimeout(flush,500)}});t.value=m.caption;setTimeout(grow);
       const mic=micFor(t,'Kommentar zu '+m.name+' diktieren'),pic=h('button',{class:'th','aria-label':'Bild groß zeigen',onclick:()=>openView(e,m.id)}),th=thumb(m);
@@ -1238,9 +1268,11 @@ function openCaps(id,only){
     }
     list.replaceChildren(...(out.length?out:[h('p',{class:'soft'},'Alle Bilder haben einen Kommentar.')]));
   };
+  const sum=()=>{const ds=tripAll(id).filter(e=>e.media.some(m=>only.has(m.id))).map(e=>e.date.slice(0,10));
+    return cnt(only.size,'Bild','Bilder')+' hinzugefügt'+(ds.length?', '+'vom '+span(ds[0],ds.at(-1)):'')+'.'+(only.size>=90?' Fehlen noch welche? Die Galerie nimmt höchstens 100 Bilder auf einmal. Tippe in der Reise einfach noch einmal auf „Galerie“.':'')};
   const hide=()=>{if(document.hidden)flush()};document.addEventListener('visibilitychange',hide);addEventListener('pagehide',flush);
   openLayer(h('section',{class:'layer'},h('div',{class:'bar'},h('button',{class:'ic','aria-label':'Zurück',onclick:back},ic('back')),state,h('button',{class:'primary',onclick:back},'Fertig')),
-    h('div',{class:'body'},h('h1',{},'Bilder kommentieren'),h('p',{class:'soft'},only?'Schreib oder sprich zu jedem Bild, was du magst. Leer lassen geht auch.':'Kommentare erscheinen in Diaschau, PDF und Webseite unter dem Bild.'),only?null:chip,list)),
+    h('div',{class:'body'},h('h1',{},'Bilder kommentieren'),only?h('p',{},sum()):null,h('p',{class:'soft'},only?'Schreib oder sprich zu jedem Bild, was du magst. Leer lassen geht auch.':'Kommentare erscheinen in Diaschau, PDF und Webseite unter dem Bild.'),only?null:chip,list)),
     {close:()=>{endDict();document.removeEventListener('visibilitychange',hide);removeEventListener('pagehide',flush);flush().then(()=>{layers.at(-1)?.show?.();render();odSoon()})}});
   draw();
 }
@@ -1482,6 +1514,7 @@ $('#plus').append(ic('plus'));$('#plus').onclick=()=>openEdit();
   render();
   odConfig().then(async()=>{if(await odReturn()){go('safe');odT=Date.now();odBackup(false)}else if(odOn())odAuto();render()});
   const d=prefs.get('draft'),e=d&&entries.find(x=>x.id===d),t=prefs.get('trip');if(t&&trips().some(c=>c.id===t)&&!/[?&](code|error)=/.test(location.search))openTrip(t);if(e)openEdit(e);
+  const im=prefs.get('import');if(im){prefs.set('import',null);const c=chapters.find(x=>x.id===im.id);if(c)ask('Hinzufügen wurde unterbrochen','In „'+c.title+'“ sind erst '+im.i+' von '+im.n+' ausgewählten Bildern bearbeitet worden. Wähle über „Galerie“ einfach alle noch einmal aus. Was schon da ist, wird übersprungen.')}
   navigator.storage?.persist?.().catch(()=>{});
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(console.warn);
 })();
